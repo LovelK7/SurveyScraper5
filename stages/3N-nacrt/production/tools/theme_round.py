@@ -87,7 +87,7 @@ IZVORNO = "izvorno"
 # Bump when the cache layout or the steps that fill it change.
 CACHE_VERSION = "1"
 GENERATOR_FILES = ("make_theme_mockup.py", "fix_imported_linetypes.py",
-                   "wall_orient.py", "tdx-mapping.json")
+                   "wall_orient.py", "xsections.py", "tdx-mapping.json")
 
 SHEETS = [  # kind, file stem, title, dpi, pad (m)
     ("signs", "znakovi", "ZNAKOVI – themed signs", 900, 0.0),

@@ -12,6 +12,13 @@ numbers through the mapping in
 
 ---
 
+### 2026-11-29 — 3N cross-sections: beside the cut, with cSurvey's own marker (agent) ✅
+
+- **Did:** new KORAK 2 step `stages/3N-nacrt/production/tools/xsections.py`, run first in `fix_imported_linetypes.py` (postimport `xsections`, default on). Per `<crosssection>`: the sketch and its sign move together along TopoDroid's drawn cut line, past the sign's end, until clear of walls, shots, splays and already-placed sections (both ends tried, shorter push wins). In the plan the dashed `xsection … -id <name>` line becomes a native `cItemPlanCrossSectionMarker` (type 29, `planmarker` index, `markerposition`/`plandelta`/`left`/`right` from the drawn line and the walls). `wall_orient.borders_items(sections=False)` keeps section strokes out of the wall merge, orientation and cave area. `xsections.py` added to the kit list (`prod/build_csx_kit.py`) and to theme_round's cache inputs. 11 tests in `tests/test_xsections.py`; docs: tools README section, protocol step 4, 3N README, decision record.
+- **Result:** on the user's GUI-saved `cer-1p (1)_backup.csx`, KORAK 2 places xx7 west and xx5 east of the passage. cSurvey loads the file, recalculates without moving anything, re-saves both markers as its own and prints them; KORAK 3a/3b run on the output. Not yet checked by eye in the cSurvey GUI, and unpublished.
+- **Learned:** cSurvey imports the nested section sketch with `Location = (0,0)` (`cImportTopoDroidHelper.vb:366`), and only a warp carries it onto its sign. A GUI open runs `Calculate(False)` and never warps; the headless `recalc` (`Calculate(True)`) does. So a KORAK 1 pre-translation would be shifted twice, while a saved file is stable, which is why the fix belongs in KORAK 2. The marker's `markerposition` counts from the shot's `from` station, and `left` lies on the from→to bearing − 90 side even on a shot the calculation walks backwards (printed check, walls 0.85 / 3.04 m). Headless import of a raw TopoDroid file fails whenever w3.org rate-limits (429) the SVG DTD that cSurvey's sign gallery fetches.
+- **Next:** the user runs KORAK 2 on a real cave with sections and checks the result in cSurvey, then `/publish`. Backlogged: profile marker, the 4 m reference cross, station sections, the DTD 429.
+
 ### 2026-11-25…26 — Gost: 3N for a survey that is not in SB (agent) ✅
 
 - **Did:** The user asked for a demo route: a caver from another club brings a survey, the data is typed by hand with no SB link, and 3N runs as normal.

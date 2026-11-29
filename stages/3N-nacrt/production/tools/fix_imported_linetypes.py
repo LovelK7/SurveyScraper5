@@ -37,6 +37,10 @@ resolved (sb_select.py), its .csz/.csx files are listed with whether each has
 been imported into cSurvey yet, and you pick one by number — the no-typing path
 behind a double-click on csurvey_2_dovrsi_uvoz.bat.
 
+Cross-sections: a TopoDroid section's sketch, which cSurvey leaves on the plan
+origin, is moved with its sign beside its cut, and the drawn cut line becomes
+cSurvey's native plan marker (xsections.py; postimport `xsections`, default on).
+
 Theme (project 0007, T5): when the cave's mapping names a theme (`"theme"` in
 tdx-mapping-objekt.json, chosen on the dashboard's Mapiranje simbola), the
 _postp is themed as the last step (theme_apply.korak2_step, names recovered
@@ -59,6 +63,7 @@ sys.dont_write_bytecode = True
 import sb_select
 import tdx_mapping
 import wall_orient
+import xsections
 
 DEFAULT_MAP = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "tdx-mapping.json")
@@ -386,7 +391,8 @@ def load_rules(inp, map_file):
     cfg, override = tdx_mapping.effective_for(inp, map_file)
     rules = {"spline_linetypes": True, "nonstandard_water": False, "borders_unclipped": True,
              "label_wrap": 25, "unclipped_lines": ["abyss-entrance"],
-             "cave_area": True, "cave_area_walls": ["wall"], "cave_area_rings": ["abyss-entrance"]}
+             "cave_area": True, "cave_area_walls": ["wall"], "cave_area_rings": ["abyss-entrance"],
+             "xsections": True}
     rules.update(cfg.get("postimport", {}))
     rules["_theme"] = cfg.get("theme")          # the cave's symbol theme, or None
 
@@ -510,6 +516,16 @@ def main(argv=None):
                     named_note = "rub ulaza u jamu (abyss-entrance) bez rezanja: %d" % n
         wall_orient.remove_cave_area(root)
 
+        # Cross-sections: cSurvey leaves a TopoDroid section's sketch on the
+        # plan origin; move it (with its sign) beside its cut and replace the
+        # drawn cut line by cSurvey's own plan marker (xsections.py).
+        xs_lines = []
+        if rules.get("xsections", True):
+            try:
+                xs_lines = xsections.describe(xsections.fix(root))
+            except Exception as e:      # fail-soft: the other fixes still land
+                xs_lines = ["presjeci: preskoceno (%s)" % e]
+
         fixed_lines = fixed_water = fixed_sizes = imported_seen = unclipped = wrapped = 0
         for design in ("plan", "profile"):
             d = root.find(design)
@@ -610,7 +626,7 @@ def main(argv=None):
             print("    " + named_note)
         if unclipped:
             print("    rubne linije bez rezanja po obrisu spilje: %d" % unclipped)
-        for line in wall_lines:
+        for line in xs_lines + wall_lines:
             print("    " + line)
         if rules.get("_theme") and not args.no_theme:
             import theme_apply          # lazy: KORAK 2 works without the theme tools

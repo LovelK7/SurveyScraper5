@@ -366,8 +366,16 @@ def wall_side(poly, sgrid, wgrid):
 # the correction
 
 
-def borders_items(design_el):
-    """[(index in its layer, item)] for the Borders layer - the index <pointsjoins> uses."""
+def is_section_item(item):
+    """A stroke of a cross-section's own sketch (bound to the section, not the
+    cave: binddesigntype=1 + crosssection=<id>). It is no cave wall - merged into
+    the cave border it would drag the section's outline into the plan's fill."""
+    return item.get("binddesigntype") == "1" or bool(item.get("crosssection"))
+
+
+def borders_items(design_el, sections=True):
+    """[(index in its layer, item)] for the Borders layer - the index <pointsjoins> uses.
+    sections=False leaves out cross-section sketches (indices stay the layer's own)."""
     out = []
     layers = design_el.find("layers")
     for layer in (layers.findall("layer") if layers is not None else []):
@@ -375,7 +383,7 @@ def borders_items(design_el):
             continue
         items_el = layer.find("items")
         kids = (items_el.findall("item") if items_el is not None else []) + layer.findall("item")
-        out.extend(enumerate(kids))
+        out.extend((ii, it) for ii, it in enumerate(kids) if sections or not is_section_item(it))
     return out
 
 
@@ -442,7 +450,7 @@ def fix_design(root, design, reorder=True):
     if D is None or D.find("layers") is None:
         return []
     work = []
-    for ii, item in borders_items(D):
+    for ii, item in borders_items(D, sections=False):
         pts_el = item.find("points")
         if item.get("type") != AREA_TYPE or pts_el is None:
             continue
@@ -450,7 +458,7 @@ def fix_design(root, design, reorder=True):
         work.append((ii, item, pts_el, meta, pts, sequence_ranges(pts)))
     if not any(len(w[5]) > 1 for w in work):
         return []
-    wgrid, sgrid = _grids(root, design, borders_items(D))
+    wgrid, sgrid = _grids(root, design, borders_items(D, sections=False))
 
     report = []
     for ii, item, pts_el, meta, pts, ranges in work:
@@ -602,7 +610,7 @@ def _automerge(root, design):
     D = root.find(design)
     if D is None or D.find("layers") is None:
         return None, None
-    items = borders_items(D)
+    items = borders_items(D, sections=False)
     loose = []
     for ii, item in items:
         pts_el, pen = item.find("points"), item.find("pen")
@@ -835,7 +843,7 @@ def _walls_outline(root, design, special):
     # The anchors: the strokes of the merged outline(s), or every loose wall
     # stroke when nothing was merged (a single-stroke cave).
     ends, loose_ends = [], []
-    for _ii, item in borders_items(D):
+    for _ii, item in borders_items(D, sections=False):
         pts_el, pen = item.find("points"), item.find("pen")
         if item.get("type") != AREA_TYPE or pts_el is None or pen is None or pen.get("type") not in SAFE_PENS:
             continue

@@ -155,6 +155,30 @@ protocol. When any file contradicts the docs, trust the file.
 
 ---
 
+## Cross-sections (KORAK 2, `xsections.py`)
+
+cSurvey's TopoDroid import puts a section's sign where it was cut but leaves the
+section **drawing on the plan origin**: the drawing keeps the section's own
+coordinates and a GUI open never warps it onto the sign. KORAK 2
+(`fix_imported_linetypes.py`) runs `xsections.fix` first, on the saved file:
+
+- the drawing and its sign move together **beside the cut**, along TopoDroid's
+  drawn cut line, past its end, clear of walls, shots, splays and the other
+  sections (the cut's other end is tried when that is shorter);
+- the drawn cut line (a dashed *presumed wall* named `xsection … -id <name>`)
+  becomes **cSurvey's own plan marker** on the shot, where the line crossed it,
+  at the line's angle, with its ticks starting at the walls;
+- re-running is safe: a placed or hand-moved drawing and an existing marker are
+  left alone. `wall_orient.py` never merges a section's strokes into the cave
+  border.
+
+Console lines: `presjeci premjesteni uz liniju reza: …`, `oznaka presjeka u
+tlocrtu: … (vlak 6–7)`, and per section `… presjek pomakni rucno` or `… linija
+reza ostaje nacrtana` when it could not finish. In cSurvey a section is then
+moved by dragging its **sign**: the drawing follows. Switch off with
+`"xsections": false` in `postimport`. Why it is done this way:
+[design decision 2026-11-29](../../../../docs/design-decisions.md#3n-cross-sections-beside-the-cut-with-csurveys-own-marker-2026-11-29).
+
 ## Nacrt finishing (KORAK 3)
 
 The tools of [projects/0004-nacrt-finishing](../../projects/0004-nacrt-finishing/brief.md) —

@@ -65,6 +65,7 @@ keeps the chronology.
 - [The dashboard on the Drive: one launcher, every .bat retired (2026-10-22)](#the-dashboard-on-the-drive-one-launcher-every-bat-retired-2026-10-22)
 - [6P fills Z, Zagađenost and Ledenica from the OSZ (2026-10-23)](#6p-fills-z-zagađenost-and-ledenica-from-the-osz-2026-10-23)
 - [Gost: 3N for a survey that is not in SB (2026-11-25)](#gost-3n-for-a-survey-that-is-not-in-sb-2026-11-25)
+- [3N cross-sections: beside the cut, with cSurvey's own marker (2026-11-29)](#3n-cross-sections-beside-the-cut-with-csurveys-own-marker-2026-11-29)
 
 ---
 
@@ -2206,3 +2207,74 @@ Validated 2026-11-25 through the page's own API against real data. A raw
 went through 3a (a dry run, then `--yes`), 3b (real cSurvey, headless) and 3c.
 The result was a 1:200 sheet with the measured 18 m, 16 m and -5 m, the typed
 cells, and an empty logo cell.
+
+## 3N cross-sections: beside the cut, with cSurvey's own marker (2026-11-29)
+
+The user's sample `cer-1p (1).csx` has two TopoDroid cross-sections, `xx5` and
+`xx7`. After a GUI import their section signs sat where TopoDroid put them, but
+both section drawings lay on the plan origin, around station 1. The user asked
+how to get each section near the place it was cut, and whether a separate cave
+branch was the way to do it. Settled:
+
+- **No branch.** In cSurvey a section's drawing is bound to its section sign
+  (`cItemCrossSection`): every point is bound to the section's pseudo-segment,
+  which sits on the sign (`cItemCrossSection.vb:996-1006`). Dragging the sign
+  drags the drawing (`MoveBindedObjects`). A branch carries shot translations.
+  It is the wrong tool for this and would only add a branch to the survey data.
+- **The cause is cSurvey's import.** `cImportTopoDroidHelper.vb:366` converts
+  the nested drawing with a `Location` of `SizeF(0, 0)`, and the real offset is
+  commented out. Only a warp would carry the drawing onto its sign, and a GUI
+  open never warps: `Load` runs `Calculate(False)`. The headless driver's
+  `recalc` runs `Calculate(True)` and does carry it. That explains why only the
+  GUI file showed the problem. Once cSurvey has saved the file, a recalc moves
+  nothing more (checked).
+- **The fix is in KORAK 2, never KORAK 1.** A raw file whose sections were
+  already moved in KORAK 1 was shifted a second time by `Calculate(True)`
+  (checked: double offset). KORAK 2 works on the settled, saved file.
+  `xsections.py` runs first in `fix_imported_linetypes.py`. The postimport key
+  is `xsections`, on by default.
+- **Placement: beside the cut** (user's choice over "on TopoDroid's spot"). The
+  drawing and its sign move together along TopoDroid's drawn cut line, past the
+  end the sign sat at, until the drawing clears that end by `XS_GAP` (1 m). The
+  sign is the section's station, so cSurvey's own splay border and reference
+  cross stay right. If the drawing would then cover a wall, a shot, a splay or
+  another placed section, it is pushed further (0.5 m steps, up to 20 m), and
+  the cut's other end is tried too. The shorter push wins. `xx5` needed this:
+  past its west end it lay on the side passage at station 13, and it now lies
+  east of the passage. If no clear spot is found, the drawing still moves and
+  KORAK 2 says to place it by hand.
+- **Cut line: cSurvey's native plan marker** (user's choice over "keep the
+  drawn line, restyled" and "leave it"). The drawn line imported as a dashed
+  presumed wall called `xsection … -id <name>`. It is replaced by a
+  `cItemPlanCrossSectionMarker` (type 29) on the sign's shot. The marker's
+  values come from the drawn line:
+  - `markerposition` is where the line crosses the shot, counted from the
+    shot's `from` station.
+  - `plandelta` is the line's angle against the perpendicular.
+  - `left`/`right` are the distances from the shot to the walls along the
+    line.
+
+  The marker gets `planmarker=<index>` on the `<crosssection>`. It is appended
+  last in the Signs layer, so no other index moves. Later steps only append
+  there. The drawn line is deleted only after its marker exists, and only when
+  no point join refers to its layer. Profile sections are placed the same way
+  but keep their drawn line; a profile marker is backlogged.
+- **Idempotent.** A drawing counts as misplaced only while its extent covers
+  the origin and not its sign. A drawing moved by hand is left alone. A section
+  that already has a plan marker gets no second one.
+- **Wall merge leaves section strokes alone.** `wall_orient` (its merge, its
+  orientation and the hidden cave area) now skips items bound to a section. The
+  open outline strokes of a section would otherwise be merged into the cave
+  border.
+
+Validated 2026-11-29 with real cSurvey, headless:
+
+- The user's GUI-saved file went through KORAK 2. It loaded and recalculated
+  with nothing moving, both markers were re-saved by cSurvey as its own, and
+  the plan was printed.
+- A test variant put the cut on shot 0→1, which the calculation walks backwards
+  from the origin, with walls 0.85 m and 3.04 m away. The marker sat at 40 %
+  from station 0 and both ticks started at their walls. So cSurvey's `left` is
+  the from→to bearing − 90 side for every shot, and no swap is needed.
+- KORAK 3a and 3b ran on the result. 11 synthetic tests in
+  `tests/test_xsections.py`.
