@@ -1,7 +1,7 @@
 # Task brief: 4G locality map – entrance, RGI toponyms and DMV hillshade on a web map
 
 - **ID:** 0001-locality-map
-- **Status:** `proposal` (plan 2026-12-01; D1–D7 settled by the user the same day, D8–D9 open)
+- **Status:** `proposal` (plan 2026-12-01; D1–D9 settled by the user the same day – ready to build, T1–T4 first)
 - **Owner:** both
 - **Opened:** 2026-12-01 · **Closed:** —
 - **Read first:** [CLAUDE.md](../../../../CLAUDE.md), [4G README](../../README.md),
@@ -136,12 +136,8 @@ Settled by the user on 2026-12-01 (copy them to `docs/design-decisions.md` at cl
 | D6 | Ticking an *unsuitable* hit (naselje, chapel, road) is allowed, with a warning line | The operator decides. The heuristic only suggests |
 | D7 | "Preuzmi geo podatke" also fetches the DMV tiles for **every SB cave with coordinates** (`--no-dem` to skip) | The map's hillshade and `kota` then work offline on a new machine. Today that is ≈ 6 tiles, about 200 MB |
 
-Still open (proposals in §5.5):
-
-| # | Question | Proposal |
-|---|---|---|
-| D8 | Should the *automatic* Lokalitet (no SB value, no operator choice) also append a regional name? | Only when the regional name is **backed by an extent**: an island the cave is on, or a protected area that contains the cave. Point-only regional names are offered on the map but never auto-picked |
-| D9 | Should SB's neighbouring caves count as a regional source? ("8 of 11 caves within 3 km have *Velebit* in Lokalitet") | Yes, as a suggestion on the map with that count. Never auto-picked |
+| D8 | The *automatic* Lokalitet (no SB value, no operator choice) appends a regional name **only when it is backed by an extent**: the island the cave is on, or a protected area containing it (§5.5 a, b). Point-only regional names are offered on the map but never auto-picked | A single label point cannot say whether the cave is on that mountain; an extent can. T9 counts the caves whose prefill changes, and the user sees that list before it ships |
+| D9 | SB's neighbouring caves are a regional source: a map suggestion with its count ("Velebit – 8/11 susjednih objekata"), **never auto-picked** | The society's own Lokalitet entries fill the gaps that the protected-area polygons leave (Ćićarija, the Kapelas, Svilaja) |
 
 ## 5. Design
 
@@ -347,7 +343,7 @@ hand-kept keyword → tier map, substring-matched on accent-folded text, in the 
   `Regionalno: Velebit (unutar granice PP Velebit)`.
 - Without an extent, the name gets an edge-of-map arrow pointing to its name point, with the distance.
 
-**Automatic Lokalitet (D8, open)**: today's single tier-1 pick, plus an *extent-backed* tier-3 name
+**Automatic Lokalitet (D8)**: today's single tier-1 pick, plus an *extent-backed* tier-3 name
 (a or b) if there is one. This changes the prefill for every cave without an SB Lokalitet. They all
 get a dopune row, so T9 counts how many caves change and the user looks at the list before it ships.
 
@@ -447,8 +443,8 @@ dashboard with the user. Every bug becomes a fix plus a test.
   as `zasticena_podrucja.gpkg` and implement name matching to RGI tier 3.
 - (c) The SB-neighbours count (3 km, fuzzy cutoff 85).
 - (d) Nearest tier-3 points within 30 km.
-- Merge (a)–(d) into `map.json` (`source`, `support`, `extent`). Add the D8 auto rule only if the
-  user has accepted D8.
+- Merge (a)–(d) into `map.json` (`source`, `support`, `extent`). Add the D8 auto rule (extent-backed
+  a/b only) to `LocalityFinder` so `geo locate`, the map and 4O agree.
 - Tests: a synthetic two-island land layer, a park polygon, an SB fixture with neighbours.
 - Accept: a cave on Krk gets `Krk (kopno)`, and a Velebit cave gets `Velebit` from (b) or (c).
 
