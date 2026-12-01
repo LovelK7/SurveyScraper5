@@ -149,5 +149,11 @@
       }
     }
   },
-  "theme": "boja"
+  "theme": "boja",
+  "declination": {
+    "_comment": "Magnetic declination (project 0008). Off by default, opted in per cave in deklinacija-objekt.json (dashboard 3N > Deklinacija). default_point = the centre of Croatia, used when the cave has no coordinates. round = decimals written (Therion 0.00).",
+    "enabled_by_default": false,
+    "default_point": {"lat": 45.1, "lon": 15.2},
+    "round": 2
+  }
 }

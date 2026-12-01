@@ -1182,12 +1182,44 @@ def ensure_compass_clipart(root, is_csz, warn):
     return cid, extra, (name if added else None)
 
 
+def north_label(root):
+    """The arrow's text (project 0008, D2): `Ng` when the file is corrected to
+    geographic north, else `Nm <survey year>` (`Nm 2024–2025` over several)."""
+    try:
+        import declination          # lazy: 3a works without it
+        return declination.north_label(root)
+    except Exception:
+        return "N"
+
+
+def declination_problem(root):
+    """Why a geographic-north file's geometry is stale (never recalculated, or
+    recalculated without warping the sketch), or None (project 0008 §4.3)."""
+    try:
+        import declination
+        if declination.file_state(root)["north"] != "Ng":
+            return None
+        return declination.geometry_problem(root)
+    except Exception:
+        return None
+
+
+def label_compass(item, label):
+    """Put `label` in the arrow's own text slot: `hnv="1"` (HideNorthValue) drops
+    cSurvey's computed N/Nm value and prints only `text`, centred above the arrow
+    (cItemCompass.vb:340-373); `m="1"` keeps it Manual."""
+    item.set("m", "1")
+    item.set("hnv", "1")
+    item.set("text", label)
+
+
 def add_compass(root, bbox, scale_bar, is_csz, warn):
     """The north arrow above the scale bar (brief §3.1 row 3).
 
-    `m="1"` is CompassModeEnum.Manual and no `n` attribute means Geographic, so
-    the arrow is labelled a plain `N` — Auto would print `Nm <year>` because the
-    drawing is in magnetic north (cItemCompass.vb:344-373).
+    `m="1"` is CompassModeEnum.Manual. Its label is `Ng` or `Nm <year>`
+    (project 0008, `label_compass`) – cSurvey's Auto mode would print
+    `Nm #error#` for a multi-year survey (cItemCompass.vb:344-373). An existing
+    arrow only gets its label brought up to date.
 
     `textalignment="0"` is **Center** (`cIItemText.vb:50-54`: Center 0, Left 1,
     Right 2), and that is what puts the arrow *on* its point rather than beside
@@ -1202,8 +1234,12 @@ def add_compass(root, bbox, scale_bar, is_csz, warn):
     if design is None:
         warn("nema <plan> - busola nije dodana")
         return None
-    if any(item.get("type") == "15" for item in iter_items(design)):
-        warn("tlocrt vec ima busolu (type=15) - preskacem")
+    label = north_label(root)
+    existing = [item for item in iter_items(design) if item.get("type") == "15"]
+    if existing:
+        for item in existing:
+            label_compass(item, label)
+        warn("tlocrt vec ima busolu (type=15) - natpis postavljen na \"%s\"" % label)
         return None
     if bbox is None:
         warn("tlocrt nema nacrtanih tocaka - busola nije dodana")
@@ -1238,12 +1274,13 @@ def add_compass(root, bbox, scale_bar, is_csz, warn):
         item.set(key, value)
     if g["textsize"]:
         item.set("textsize", g["textsize"])
+    label_compass(item, label)
     ET.SubElement(item, "pen", {"type": "10"})
     ET.SubElement(item, "brush", {"type": "7"})
     ET.SubElement(item, "points", {"data": "%s %s " % (num(x), num(y))})
     ET.SubElement(item, "font", {"type": "1"})
     pretty_append(items, item)
-    return {"clipart": cid, "clipart_added": added,
+    return {"clipart": cid, "clipart_added": added, "label": label,
             "point": [round(x, 2), round(y, 2)], "extra_entries": extra}
 
 
@@ -1493,6 +1530,13 @@ def finish(inp, out_path, args, report):
               "  skicu u cSurveyu i spremi - tek tu datoteku dovrsavamo." % inp,
               file=sys.stderr)
         return None, False
+    stale = declination_problem(root)
+    if stale:
+        print("BLOCKED: %s je u geografskom sjeveru (Ng), ali %s.\n"
+              "  Otvori ga u cSurveyu i pritisni F9 (Izracunaj), spremi, pa ponovi\n"
+              "  KORAK 3a (ili: declination.py apply na tu datoteku)." % (inp, stale),
+              file=sys.stderr)
+        return None, False
     stem = os.path.splitext(os.path.basename(inp))[0]
     if not any(s in stem.lower() for s in sb_select.POSTP_ALL):
         warn("naziv ne sadrzi _postp - je li ovo datoteka nakon KORAKA 2?")
@@ -1591,8 +1635,9 @@ def finish(inp, out_path, args, report):
                                      " ".join(num(v) for v in scale_bar["points"]),
                                      scale_bar["tick"], scale_bar["label_every"])
                                   if scale_bar else "preskoceno"))
-    report("   busola      %s" % ("tlocrt/Signs  tocka %s  clipart %s%s"
-                                  % (" ".join(num(v) for v in compass["point"]),
+    report("   busola      %s" % ("tlocrt/Signs  \"%s\"  tocka %s  clipart %s%s"
+                                  % (compass["label"],
+                                     " ".join(num(v) for v in compass["point"]),
                                      compass["clipart"],
                                      "  (dodan u <signs><cliparts>)"
                                      if compass["clipart_added"] else "")

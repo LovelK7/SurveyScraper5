@@ -204,6 +204,13 @@ switch ($Command) {
     'recalc' {
         try {
             # cCalculate.Calculate(PerformWarping) is Friend (Calculate/cCalculate.vb:576).
+            # Warping (moving the bound sketch after the shots moved) asks first: with
+            # Properties.ShowWarpingDetails on (cSurvey's default) cPlotPlan/cPlotProfile.Calculate
+            # raise OnWarpingDetails and warp only on OK/Cancel (cPlotPlan.vb:1152-1157). Headless no
+            # handler answers, Result stays DialogResult.None and the sketch is silently left behind
+            # (project 0008 T1). So the question is off for the run and the file's own flag restored.
+            $showWarping = $srv.Properties.ShowWarpingDetails
+            $srv.Properties.ShowWarpingDetails = $false
             $srv.Invalidate()
             $calc = $srv.Calculate
             $m = Assert-NotNull $calc.GetType().GetMethod('Calculate', $BF, $null, [type[]] @([bool]), $null) 'cCalculate.Calculate(Boolean)'
@@ -216,6 +223,7 @@ switch ($Command) {
             $outPath = if ([IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path (Get-Location) $Out }
             $parent = Split-Path -Parent $outPath
             if ($parent -ne '') { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+            $srv.Properties.ShowWarpingDetails = $showWarping
             $srv.SaveTo($outPath)
         } catch {
             Fail 5 "cannot save '$Out': $($_.Exception.Message)"

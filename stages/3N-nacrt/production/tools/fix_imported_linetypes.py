@@ -46,6 +46,12 @@ tdx-mapping-objekt.json, chosen on the dashboard's Mapiranje simbola), the
 _postp is themed as the last step (theme_apply.korak2_step, names recovered
 from the _prep or raw export beside it). Fail-soft: a problem is a warning and
 the _postp stays unthemed. --no-theme skips it.
+
+Declination (project 0008): when the cave's deklinacija-objekt.json is enabled
+(dashboard 3N › Deklinacija), the _postp is switched to geographic north and
+recalculated in cSurvey as the very last step (declination.apply_step), so the
+sketch the operator then corrects is already rotated. Off (the default) changes
+nothing. Fail-soft; --no-declination skips it.
 """
 
 import argparse
@@ -432,6 +438,9 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--no-theme", action="store_true",
                     help="do not apply the cave's symbol theme (project 0007)")
+    ap.add_argument("--no-declination", action="store_true",
+                    help="do not apply the cave's magnetic declination setting "
+                         "(deklinacija-objekt.json, project 0008)")
     ap.add_argument("--sb", nargs="+", metavar="BROJ",
                     help="with a folder input: pick the file to fix from that "
                          "cave's SB_<broj>_... leaf (asks when there is more "
@@ -631,6 +640,12 @@ def main(argv=None):
         if rules.get("_theme") and not args.no_theme:
             import theme_apply          # lazy: KORAK 2 works without the theme tools
             theme_apply.korak2_step(out, rules["_theme"])
+        if not args.no_declination:
+            # Last, after every XML fix: it recalculates in cSurvey, which warps the
+            # bound sketch onto the rotated centerline (project 0008, brief §4.2).
+            # Off for this cave (the default) -> nothing happens, output unchanged.
+            import declination          # lazy, fail-soft inside
+            declination.apply_step(out)
         if imported_seen == 0 and not args.all_lines:
             print("    NOTE: no TopoDroid-imported items found in this file. "
                   "If it wasn't a TopoDroid import, nothing here needed fixing.")

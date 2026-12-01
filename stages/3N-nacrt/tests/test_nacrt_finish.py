@@ -587,10 +587,12 @@ def test_compass_clipart_is_spliced_in_when_missing(tmp_path):
     assert compass.get("category") == "83"
     assert compass.get("data") == COMPASS_ID
     assert compass.get("dataformat") == "2"
-    # m=1 is CompassModeEnum.Manual and no @n means Geographic, so the label is
-    # a plain "N" instead of Auto's "Nm <year>".
+    # m=1 is CompassModeEnum.Manual; hnv=1 hides cSurvey's own N/Nm value and
+    # prints only `text` (project 0008): magnetic north, and no dated session here.
     assert compass.get("m") == "1"
-    assert compass.get("n") is None
+    assert compass.get("hnv") == "1"
+    assert compass.get("text") == "Nm"
+    assert sidecar["compass"]["label"] == "Nm"
     assert [child.tag for child in compass] == ["pen", "brush", "points", "font"]
     # above the middle of the bar: bar runs 2.0..7.0 at y 9.5, and the arrow's
     # bottom sits COMPASS_ABOVE_M up from it
@@ -613,6 +615,44 @@ def test_compass_is_skipped_when_one_is_already_there(tmp_path):
     root = ET.parse(str(second)).getroot()
     assert len([i for i in items_of(root, "plan") if i.get("type") == "15"]) == 1
     assert warned(sidecar_of(second), "vec ima busolu")
+
+
+def test_an_existing_compass_gets_its_label_updated(tmp_path):
+    out, _sidecar = finish_to(tmp_path, origin="B")
+    root = ET.parse(str(out)).getroot()
+    compass = [i for i in items_of(root, "plan") if i.get("type") == "15"][0]
+    compass.attrib.pop("hnv")
+    compass.set("text", "")                       # an old 0004 arrow: plain N
+    props = root.find("properties")
+    ET.SubElement(props.find("sessions"), "session",
+                  {"date": "2025-06-18T00:00:00.0000000", "description": "x"})
+    ET.ElementTree(root).write(str(out), encoding="utf-8", xml_declaration=True)
+    second = tmp_path / "again_resolved.csx"
+    assert run([out, "-o", second, "--yes"]) == 0
+    compass = [i for i in items_of(ET.parse(str(second)).getroot(), "plan")
+               if i.get("type") == "15"][0]
+    assert (compass.get("hnv"), compass.get("text")) == ("1", "Nm 2025")
+
+
+def test_a_stale_geographic_north_file_is_blocked(tmp_path, capsys):
+    """Mode 1 but the cached shot direction ignores the declination: never
+    recalculated, so 3a refuses (project 0008 §4.3)."""
+    src = make_csx(tmp_path / "Jama_postp.csx")
+    root = ET.parse(str(src)).getroot()
+    props = root.find("properties")
+    props.set("nordcorrectionmode", "1")
+    ET.SubElement(props.find("sessions"), "session",
+                  {"date": "2025-06-18T00:00:00.0000000", "description": "x",
+                   "nordtype": "0", "declinationenabled": "1", "declination": "5.00"})
+    for seg in root.find("segments"):
+        seg.set("session", "20250618_x")
+        seg.set("bearing", "90.00")
+        ET.SubElement(seg, "data", {"d": "3.0", "b": "90.0"})
+    ET.ElementTree(root).write(str(src), encoding="utf-8", xml_declaration=True)
+    out = tmp_path / "Jama_postp_resolved.csx"
+    assert run([src, "-o", out, "--yes"]) != 0
+    assert not out.exists()
+    assert "F9" in capsys.readouterr().err
 
 
 def test_the_shipped_clipart_asset_hashes_to_its_own_id():
