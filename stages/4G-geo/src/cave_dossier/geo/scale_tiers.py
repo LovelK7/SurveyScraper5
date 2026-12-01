@@ -24,7 +24,8 @@ REGIONALNO = 3
 TIER_LABELS = {MIKRO: "mikro", LOKALNO: "lokalno", REGIONALNO: "regionalno"}
 
 # Regional: a single point cannot say whether the cave is on the feature.
-REGIONAL_TYPES = frozenset(normalize_for_matching(t) for t in (
+# Spelled exactly as RGI stores them (regional.py queries the gpkg by them).
+REGIONAL_TYPE_NAMES = (
     "planina",
     "gora",
     "planinski lanac",
@@ -37,7 +38,8 @@ REGIONAL_TYPES = frozenset(normalize_for_matching(t) for t in (
     "nacionalni park",
     "značajni krajobraz",
     "morski predio",
-))
+)
+REGIONAL_TYPES = frozenset(normalize_for_matching(t) for t in REGIONAL_TYPE_NAMES)
 
 # Local: features a few km across (parts of mountains, valleys, plateaus) —
 # distance is approximate but meaningful. Named forests are NOT here: in

@@ -84,6 +84,27 @@ def fetch_dem(settings: Settings, points_htrs: list[tuple[float, float]]) -> boo
     return len(present) == len(needed)
 
 
+def _build_islands(data_dir: Path) -> bool:
+    """otoci.gpkg - the island polygons behind the automatic regional
+    Lokalitet (D8, 2026-12-01). ~45 s, once; needs naselja + RGI."""
+    from cave_dossier.geo.regional import ISLANDS_GPKG, build_islands
+
+    if (data_dir / ISLANDS_GPKG).exists():
+        print(f"✓ {ISLANDS_GPKG} already present")
+        return True
+    print(f"Building {ISLANDS_GPKG} (union of the naselja polygons, ~1 min) …")
+    try:
+        count = build_islands(data_dir)
+    except Exception as exc:  # noqa: BLE001 - optional dataset, fail-soft
+        print(f"✗ {ISLANDS_GPKG} not built: {exc}")
+        return False
+    if count is None:
+        print(f"✗ {ISLANDS_GPKG}: naselja.gpkg / RGI missing")
+        return False
+    print(f"✓ {ISLANDS_GPKG} written ({count} otoka)")
+    return True
+
+
 def fetch_data(settings: Settings, *, include_au: bool = True,
                dem_points: list[tuple[float, float]] | None = None) -> int:
     """Provision everything that is missing; returns a CLI exit code.
@@ -118,6 +139,7 @@ def fetch_data(settings: Settings, *, include_au: bool = True,
         print("Fallback: download the DGU RPJ shapefiles (NA.shp / JLS.shp / ZU.shp")
         print(f"with sidecars) into {data_dir / 'temp'} and re-run `geo fetch-data`.")
         ok = False
+    ok = _build_islands(data_dir) and ok
     if dem_points is not None:
         ok = fetch_dem(settings, dem_points) and ok
     return 0 if ok else 99

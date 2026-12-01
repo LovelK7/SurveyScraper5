@@ -330,3 +330,80 @@ def test_map_data_operator_choice_wins():
     assert lok["effective"] == ["Crni kuk", "Risnjak"] and lok["source"] == "operator"
     assert {t["name"] for t in data["toponyms"] if t["chosen"]} == {"Crni kuk", "Risnjak"}
     assert any("drugu točku" in n for n in data["notes"])
+
+
+# ── regional names (T11) ─────────────────────────────────────────────
+def _regional_data(tmp_path):
+    """naselja: two naselja on one island (touching), one on the mainland;
+    RGI: an 'otok' point on the island, a 'planina' point, a 'vrh'."""
+    gpd = pytest.importorskip("geopandas")
+    from shapely.geometry import Point, box
+
+    island_a = box(X0 - 3000, Y0 - 2000, X0, Y0 + 2000)
+    island_b = box(X0, Y0 - 2000, X0 + 3000, Y0 + 2000)          # shares an edge with a
+    mainland = box(X0 + 10_000, Y0 - 5000, X0 + 20_000, Y0 + 5000)
+    gpd.GeoDataFrame({"NA_IME": ["A", "B", "Kopno"]}, geometry=[island_a, island_b, mainland],
+                     crs="EPSG:3765").to_file(tmp_path / "naselja.gpkg", driver="GPKG")
+    gpd.GeoDataFrame(
+        {"identifikator": ["1", "2", "3"], "geografskoime": ["Testotok", "Velebit", "Vrh"],
+         "vrstaobiljezja": ["otok", "planina", "vrh"]},
+        geometry=[Point(X0 + 500, Y0), Point(X0 + 15_000, Y0 + 20_000), Point(X0, Y0 + 100)],
+        crs="EPSG:3765").to_file(tmp_path / "rgi_named_places.gpkg", driver="GPKG")
+
+
+def test_islands_and_regional_lookup(tmp_path):
+    from cave_dossier.geo.regional import RegionalLookup, build_islands
+
+    _regional_data(tmp_path)
+    assert build_islands(tmp_path) == 1                # the two naselja merge into one island
+    look = RegionalLookup(tmp_path)
+    island = look.island(X0 - 2500, Y0 + 1500)
+    assert island.name == "Testotok" and island.extent_backed
+    assert look.island(X0 + 15_000, Y0) is None        # mainland: no otok inside
+    assert look.island(X0 - 2500, Y0) is not None      # asked twice: the cache answers
+    near = look.nearest_regional(X0, Y0)
+    assert [c.name for c in near] == ["Testotok", "Velebit"]   # 'vrh' is not regional
+    assert near[1].distance_m == pytest.approx(math.hypot(15_000, 20_000))
+    neighbours = [(X0, Y0, "Velebit"),                  # the cave itself: skipped
+                  (X0 + 500, Y0, "Velebit, Dolac"), (X0 - 800, Y0, "Velebiti"),
+                  (X0 + 900, Y0, "Dolac"), (X0 + 9000, Y0, "Velebit")]   # too far
+    (velebit,) = look.from_neighbours(X0, Y0, neighbours)
+    assert velebit.name == "Velebit" and velebit.support == "2/3"
+    assert velebit.source == "sb-susjedi" and not velebit.extent_backed
+    assert RegionalLookup(tmp_path / "nema").island(X0, Y0) is None   # fail-soft
+
+
+def test_auto_lokalitet_appends_only_an_extent_backed_island(tmp_path):
+    from cave_dossier.geo.locality import auto_lokalitet_names
+    from cave_dossier.geo.regional import RegionalLookup, build_islands
+
+    assert auto_lokalitet_names(HITS[:2], None) == ["Vodeni dolac"]
+    assert auto_lokalitet_names(HITS[:2], "Krk") == ["Vodeni dolac", "Krk"]
+    assert auto_lokalitet_names([], "Krk") == ["Krk"]
+    assert auto_lokalitet_names([hit("Krk", "otok", 0, 300)], "krk") == ["Krk"]   # no repeat
+    _regional_data(tmp_path)
+    build_islands(tmp_path)
+    finder = LocalityFinder(StubRGI(HITS), StubAdmin(), RegionalLookup(tmp_path))
+    assert finder.locate(X0 - 2500, Y0 + 1500, hits=HITS[:2]).lokalitet == "Vodeni dolac, Testotok"
+    # SB wins: an SB Lokalitet is kept as it is, nothing appended.
+    assert finder.locate(X0 - 2500, Y0 + 1500, sb_lokalitet="Neki dolac", hits=HITS[:2]).lokalitet == "Neki dolac"
+
+
+def test_map_data_merges_regional_rows(tmp_path):
+    from cave_dossier.geo.regional import RegionalLookup, build_islands
+
+    _regional_data(tmp_path)
+    build_islands(tmp_path)
+    rgi = StubRGI([hit("Vodeni dolac", "vrh", 0, 400), hit("Testotok", "otok", 500, 0)])
+    cave = mapdata.CaveInputs(broj=1, name="x", x=X0 - 2500, y=Y0 + 1500)
+    data = mapdata.build_map_data(cave, rgi_client=rgi, admin_lookup=StubAdmin(),
+                                  finder_radius_m=2000.0, regional_lookup=RegionalLookup(tmp_path),
+                                  neighbours=[(X0 - 2000, Y0 + 1500, "Velebit")])
+    regional = [t for t in data["toponyms"] if t["tier"] == 3]
+    assert [(t["name"], t["source"]) for t in regional] == [
+        ("Testotok", "otok"), ("Velebit", "sb-susjedi")]          # one row per name, best source first
+    testotok = regional[0]
+    assert testotok["auto"] and testotok["extent"]["type"] in ("Polygon", "MultiPolygon")
+    assert regional[1]["support"] == "1/1"
+    assert data["lokalitet"]["effective"] == ["Vodeni dolac", "Testotok"]   # small -> regional (D3, D8)
+    assert data["lokalitet"]["source"] == "geo-rgi"

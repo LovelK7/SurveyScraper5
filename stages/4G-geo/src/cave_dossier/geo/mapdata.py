@@ -26,6 +26,7 @@ from typing import Callable
 
 from cave_dossier.geo.locality import (
     LocalityFinder,
+    auto_lokalitet_names,
     pick_auto_lokalitet,
     split_locality,
     unsuitable_reason,
@@ -88,6 +89,8 @@ def build_map_data(
     elevation_finder=None,
     hillshade: Callable[[float, float, list[str]], dict | None] | None = None,
     choice=None,
+    regional_lookup=None,
+    neighbours: list[tuple[float, float, str]] | None = None,
 ) -> dict:
     """The map.json content for one cave. Collaborators are injected so the
     tests run on stubs; ``produce`` wires the real ones."""
@@ -97,7 +100,7 @@ def build_map_data(
     wide = rgi_client.query_nearby(cave.x, cave.y,
                                    radius_m=max(LOCAL_RADIUS_M, finder_radius_m))
     subset = [h for h in wide if h.distance_m is None or h.distance_m <= finder_radius_m]
-    finding = LocalityFinder(rgi_client, admin_lookup).locate(
+    finding = LocalityFinder(rgi_client, admin_lookup, regional_lookup).locate(
         cave.x, cave.y,
         sb_lokalitet=cave.sb_lokalitet,
         sb_najblize_mjesto=cave.sb_najblize_mjesto,
@@ -114,6 +117,18 @@ def build_map_data(
         if item is not None:
             toponyms.append(item)
 
+    island = None
+    if regional_lookup is not None:
+        island = regional_lookup.island(cave.x, cave.y)
+        regional = (([island] if island is not None else [])
+                    + regional_lookup.from_neighbours(cave.x, cave.y, neighbours or [])
+                    + regional_lookup.nearest_regional(cave.x, cave.y))
+        _merge_regional(toponyms, regional, cave, sb_tokens, to_wgs84, notes)
+    auto_names = auto_lokalitet_names(subset, island.name if island is not None else None)
+    for item in toponyms:
+        if item["tier"] == 3 and island is not None and _fold(item["name"]) == _fold(island.name):
+            item["auto"] = True
+
     names = [t["name"] for t in toponyms]
     sb_unmatched = [tok for tok in sb_tokens
                     if fuzzy_best_match(tok, names, score_cutoff=_SB_MATCH_CUTOFF) is None]
@@ -127,8 +142,8 @@ def build_map_data(
             notes.append("Izbor lokaliteta napravljen je za drugu točku ulaza – provjeri na karti.")
     elif sb_tokens:
         effective, source = sb_tokens, "sb"
-    elif auto_hit is not None:
-        effective, source = [auto_hit.geografskoime], "geo-rgi"
+    elif auto_names:
+        effective, source = list(auto_names), "geo-rgi"
     else:
         effective, source = [], None
 
@@ -153,7 +168,7 @@ def build_map_data(
         "toponyms": toponyms,
         "lokalitet": {
             "sb": cave.sb_lokalitet,
-            "auto": [auto_hit.geografskoime] if auto_hit is not None else [],
+            "auto": auto_names,
             "choice": ({"names": choice.names, "saved": choice.saved}
                        if choice is not None else None),
             "effective": effective,
@@ -205,6 +220,62 @@ def _toponym(hit: NamedPlaceHit, cave: CaveInputs, finder_radius_m: float,
         item["bearing"] = bearing_label(hit.x - cave.x, hit.y - cave.y)
         item.update(_latlon(to_wgs84, hit.x, hit.y))
     return item
+
+
+# Regional sources, most certain first (regional.py): an island the cave is
+# on beats SB's neighbours, which beat a bare nearby RGI point.
+_REGIONAL_RANK = {"otok": 0, "sb-susjedi": 1, "rgi-radius": 2, "rgi-regionalno": 3}
+
+
+def _merge_regional(toponyms: list[dict], candidates, cave: CaveInputs,
+                    sb_tokens: list[str], to_wgs84, notes: list[str]) -> None:
+    """Add regional candidates as tier-3 rows, one row per name: a name
+    already listed from the radius query takes the better source (and the
+    extent / support) instead of appearing twice."""
+    for cand in candidates:
+        existing = [t for t in toponyms if t["tier"] == 3 and _fold(t["name"]) == _fold(cand.name)]
+        extent = _extent_geojson(cand.extent, to_wgs84, notes) if cand.extent is not None else None
+        if existing:
+            row = min(existing, key=lambda t: t["distance_m"] if t["distance_m"] is not None else 1e12)
+            if _REGIONAL_RANK.get(cand.source, 9) < _REGIONAL_RANK.get(row["source"], 9):
+                row["source"] = cand.source
+            row["support"] = row.get("support") or cand.support
+            row["extent"] = row.get("extent") or extent
+            for other in existing:
+                if other is not row:
+                    toponyms.remove(other)
+            continue
+        item = {
+            "id": f"{cand.source}:{cand.name}", "name": cand.name, "vrsta": cand.vrsta,
+            "tier": 3, "tier_label": TIER_LABELS[3],
+            "distance_m": round(cand.distance_m) if cand.distance_m is not None else None,
+            "bearing": None, "eligible": True, "reason": None, "auto": False,
+            "sb_match": any(fuzzy_best_match(tok, [cand.name], score_cutoff=_SB_MATCH_CUTOFF)
+                            is not None for tok in sb_tokens),
+            "source": cand.source, "support": cand.support, "extent": extent,
+            "x": round(cand.x, 1) if cand.x is not None else None,
+            "y": round(cand.y, 1) if cand.y is not None else None, "lat": None, "lon": None,
+        }
+        if cand.x is not None and cand.y is not None:
+            item["bearing"] = bearing_label(cand.x - cave.x, cand.y - cave.y)
+            item.update(_latlon(to_wgs84, cand.x, cand.y))
+        toponyms.append(item)
+    toponyms.sort(key=lambda t: (t["tier"],
+                                 _REGIONAL_RANK.get(t["source"], 9) if t["tier"] == 3 else 0,
+                                 t["distance_m"] if t["distance_m"] is not None else 1e12))
+
+
+def _extent_geojson(geometry, to_wgs84, notes: list[str]) -> dict | None:
+    if to_wgs84 is None:
+        return None
+    try:
+        from shapely.geometry import mapping
+        from shapely.ops import transform
+
+        return _rounded(mapping(transform(to_wgs84.transform, geometry)))
+    except Exception as exc:  # noqa: BLE001
+        notes.append(f"Granica regionalnog imena nije nacrtana: {exc}")
+        return None
 
 
 def _wgs84_transformer(notes: list[str]):
@@ -266,11 +337,12 @@ def _unique(items: list[str]) -> list[str]:
 
 
 # ── the cache ────────────────────────────────────────────────────────
-def cache_inputs(cave: CaveInputs, settings, choice=None) -> dict:
+def cache_inputs(cave: CaveInputs, settings, choice=None, neighbours=None) -> dict:
     """What map.json was made from; a change in any of it means rebuild."""
     data_dir = Path(settings.geo_data_dir)
+    neighbours_key = sorted([round(x), round(y), lok] for x, y, lok in neighbours or [])
     stamp = {}
-    for name in ("rgi_named_places.gpkg", "naselja.gpkg"):
+    for name in ("rgi_named_places.gpkg", "naselja.gpkg", "otoci.gpkg"):
         path = data_dir / name
         stamp[name] = int(path.stat().st_mtime) if path.exists() else None
     return {
@@ -283,6 +355,7 @@ def cache_inputs(cave: CaveInputs, settings, choice=None) -> dict:
         "sb_najblize_mjesto": cave.sb_najblize_mjesto,
         "z_sb": cave.z_sb,
         "choice": [choice.names, choice.saved] if choice is not None else None,
+        "neighbours": neighbours_key,
         "data": stamp,
     }
 
@@ -303,15 +376,17 @@ def is_fresh(cached: dict | None, inputs: dict, *, offline: bool) -> bool:
 
 
 def produce(settings, cave: CaveInputs, *, offline: bool = False,
-            force: bool = False, choice=None) -> tuple[dict, bool, Path]:
+            force: bool = False, choice=None,
+            neighbours: list[tuple[float, float, str]] | None = None) -> tuple[dict, bool, Path]:
     """(map data, came from cache?, its folder) — builds and writes when stale."""
     from cave_dossier.geo import elevation as elevation_mod
     from cave_dossier.geo import hillshade as hillshade_mod
     from cave_dossier.geo.admin_lookup import AdminLookup
+    from cave_dossier.geo.regional import RegionalLookup
     from cave_dossier.geo.rgi_client import RGIClient, RGIClientConfig
 
     out_dir = map_dir(cave.broj)
-    inputs = cache_inputs(cave, settings, choice)
+    inputs = cache_inputs(cave, settings, choice, neighbours)
     cached = read_cached(out_dir)
     if not force and is_fresh(cached, inputs, offline=offline):
         return cached, True, out_dir  # type: ignore[return-value]
@@ -332,6 +407,8 @@ def produce(settings, cave: CaveInputs, *, offline: bool = False,
         elevation_finder=elevation_finder,
         hillshade=shade,
         choice=choice,
+        regional_lookup=RegionalLookup(settings.geo_data_dir),
+        neighbours=neighbours,
     )
     data["inputs"] = inputs
     (out_dir / MAP_JSON).write_text(json.dumps(data, ensure_ascii=False, indent=1),

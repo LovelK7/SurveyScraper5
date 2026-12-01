@@ -19,6 +19,7 @@ import logging
 from cave_dossier.core.config import Settings
 from cave_dossier.geo.admin_lookup import AdminLookup
 from cave_dossier.geo.models import LocalityFinding, NamedPlaceHit
+from cave_dossier.geo.regional import RegionalLookup
 from cave_dossier.geo.rgi_client import RGIClient, RGIClientConfig
 from cave_dossier.geo.toponym_matcher import fuzzy_best_match, normalize_for_matching
 
@@ -135,6 +136,19 @@ def pick_auto_lokalitet(hits: list[NamedPlaceHit]) -> NamedPlaceHit | None:
     return None
 
 
+def auto_lokalitet_names(hits: list[NamedPlaceHit], island: str | None = None) -> list[str]:
+    """The automatic Lokalitet, small -> regional: the closest topographic
+    name (pick_auto_lokalitet), then - D8, user 2026-12-01 - a regional name
+    only when an extent backs it: the island the cave is on."""
+    names: list[str] = []
+    hit = pick_auto_lokalitet(hits)
+    if hit is not None:
+        names.append(hit.geografskoime)
+    if island and all(normalize_for_matching(island) != normalize_for_matching(n) for n in names):
+        names.append(island)
+    return names
+
+
 def split_locality(text: str) -> list[str]:
     """A Lokalitet value's tokens (comma / semicolon / slash separated)."""
     return _split_locality(text)
@@ -155,15 +169,20 @@ def build_finder(settings: Settings, *, offline: bool = False) -> "LocalityFinde
             )
         ),
         admin_lookup=AdminLookup(settings.geo_data_dir),
+        regional_lookup=RegionalLookup(settings.geo_data_dir),
     )
 
 
 class LocalityFinder:
     """Synthesize the four OSZ locality fields for one entrance point."""
 
-    def __init__(self, rgi_client: RGIClient, admin_lookup: AdminLookup) -> None:
+    def __init__(self, rgi_client: RGIClient, admin_lookup: AdminLookup,
+                 regional_lookup: RegionalLookup | None = None) -> None:
         self.rgi_client = rgi_client
         self.admin_lookup = admin_lookup
+        # The island the cave is on joins the automatic Lokalitet (D8);
+        # None keeps the finder to RGI's points alone.
+        self.regional_lookup = regional_lookup
 
     def locate(
         self,
@@ -204,7 +223,11 @@ class LocalityFinder:
 
         nearby_naselja = self._nearby_naselja(x_htrs, y_htrs, admin.naselje, hits)
         self._resolve_najblize_mjesto(finding, sb_najblize_mjesto, admin.naselje, nearby_naselja)
-        self._resolve_lokalitet(finding, sb_lokalitet, hits, nearby_naselja)
+        island = None
+        if not sb_lokalitet and self.regional_lookup is not None:
+            found = self.regional_lookup.island(x_htrs, y_htrs)
+            island = found.name if found is not None else None
+        self._resolve_lokalitet(finding, sb_lokalitet, hits, nearby_naselja, island)
         return finding
 
     # ── internals ────────────────────────────────────────────────────
@@ -275,6 +298,7 @@ class LocalityFinder:
         sb_value: str | None,
         hits: list[NamedPlaceHit],
         nearby_naselja: list[str],
+        island: str | None = None,
     ) -> None:
         if sb_value:
             finding.lokalitet = sb_value
@@ -288,17 +312,21 @@ class LocalityFinder:
                         "polju 'Najbliže mjesto'. SB vrijednost je zadržana."
                     )
             return
-        hit = pick_auto_lokalitet(hits)  # hits arrive distance-sorted
-        if hit is None:
+        names = auto_lokalitet_names(hits, island)  # hits arrive distance-sorted
+        if not names:
             return
-        finding.lokalitet = hit.geografskoime
+        finding.lokalitet = ", ".join(names)
         finding.lokalitet_source = "geo-rgi"
-        finding.notes.append(
-            f"Lokalitet iz RGI: {hit.geografskoime!r} "
-            f"({hit.vrstaobiljezja or 'bez vrste'}, {hit.distance_m:.0f} m)."
-            if hit.distance_m is not None
-            else f"Lokalitet iz RGI: {hit.geografskoime!r}."
-        )
+        hit = pick_auto_lokalitet(hits)
+        if hit is not None:
+            finding.notes.append(
+                f"Lokalitet iz RGI: {hit.geografskoime!r} "
+                f"({hit.vrstaobiljezja or 'bez vrste'}, {hit.distance_m:.0f} m)."
+                if hit.distance_m is not None
+                else f"Lokalitet iz RGI: {hit.geografskoime!r}."
+            )
+        if island:
+            finding.notes.append(f"Lokalitet: objekt je na otoku {island!r} (DGU granice + RGI).")
 
 
 def _split_locality(text: str) -> list[str]:

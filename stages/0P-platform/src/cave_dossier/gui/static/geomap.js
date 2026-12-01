@@ -27,8 +27,14 @@ function geoDist(m) {
   if (m === null || m === undefined) return "";
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
 }
+// A regional name's distance means nothing (RGI has no extents), so it says
+// why it is offered instead (regional.py, D8/D9).
 function geoWhere(t) {
-  if (t.tier === 3) return `točka imena ${geoDist(t.distance_m)}`;
+  if (t.tier === 3) {
+    if (t.source === "otok") return "objekt je na otoku";
+    if (t.source === "sb-susjedi") return `${t.support} susjednih u SB-u`;
+    return t.distance_m === null ? "" : `točka imena ${geoDist(t.distance_m)}`;
+  }
   return `${t.tier === 2 ? "≈ " : ""}${geoDist(t.distance_m)} ${t.bearing || ""}`.trim();
 }
 
@@ -188,7 +194,7 @@ function geoDrawData() {
   const eligible = (d.toponyms || []).filter(t => t.eligible && t.tier < 3);
   const nearest = new Set(eligible.slice(0, GEO_LABELLED).map(t => t.id + t.name));
   for (const t of d.toponyms || []) {
-    if (t.lat === null) continue;
+    if (t.lat === null) { if (t.extent) G.marks.push({ t, m: L.circleMarker([0, 0]), line: L.polyline([]), always: false, hidden: true }); continue; }
     const m = L.circleMarker([t.lat, t.lon], { radius: 6, weight: 2 });
     m.on("click", () => geoToggle(t.name));
     m.on("mouseover", () => geoHover(t, true));
@@ -208,6 +214,14 @@ function geoStyleMarkers() {
   if (!G || !G.marks) return;
   for (const mk of G.marks) {
     const { t, m, line } = mk;
+    if (mk.hidden) {   // an island: no label point of its own, only its outline
+      const chosen = geoIsSel(t.name);
+      if (!mk.outline) mk.outline = L.geoJSON(t.extent, { interactive: false,
+        style: { color: "#7c2d12", weight: 1.5, dashArray: "8 6", fill: true, fillOpacity: 0.04 } });
+      if (chosen && !G.layers.outline.hasLayer(mk.outline)) G.layers.outline.addLayer(mk.outline);
+      if (!chosen && G.layers.outline.hasLayer(mk.outline)) G.layers.outline.removeLayer(mk.outline);
+      continue;
+    }
     const chosen = geoIsSel(t.name);
     const style = chosen ? { radius: 7, color: "#7c2d12", fillColor: "#ea580c", fillOpacity: 1, weight: 2 }
       : t.eligible ? { radius: t.tier === 1 ? 5 : 6, color: t.tier === 3 ? "#57534e" : "#9a3412", fillColor: "#fff", fillOpacity: 0.9, weight: 2 }
@@ -218,6 +232,12 @@ function geoStyleMarkers() {
       t.name, h("small", {}, " · " + geoWhere(t)));
     m.bindTooltip(label, { permanent: chosen || (mk.always && t.eligible), direction: "right", offset: [8, 0],
                            className: "geo-tip" + (chosen ? " chosen" : "") });
+    if (t.extent) {
+      if (!mk.outline) mk.outline = L.geoJSON(t.extent, { interactive: false,
+        style: { color: "#7c2d12", weight: 1.5, dashArray: "8 6", fill: true, fillOpacity: 0.04 } });
+      if (chosen && !G.layers.outline.hasLayer(mk.outline)) G.layers.outline.addLayer(mk.outline);
+      if (!chosen && G.layers.outline.hasLayer(mk.outline)) G.layers.outline.removeLayer(mk.outline);
+    }
     if (chosen && t.tier < 3) {
       if (!G.layers.data.hasLayer(line)) G.layers.data.addLayer(line);
       line.unbindTooltip();

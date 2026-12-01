@@ -1025,6 +1025,21 @@ def cmd_geo_fetch_data(settings: Settings, include_au: bool, include_dem: bool =
     return provision.fetch_data(settings, include_au=include_au, dem_points=points)
 
 
+def _sb_points_with(reader, settings: Settings, column: str) -> list[tuple[float, float, str]]:
+    """(X, Y, the text in ``column``) of every SB row with usable coordinates."""
+    from cave_dossier.core.normalization import parse_optional_float
+
+    out = []
+    for _index, row in reader.load_rows().iterrows():
+        record = {str(key).strip(): value for key, value in row.to_dict().items()}
+        x = parse_optional_float(SBReader._cell_as_text(record, settings.sb_x_htrs_column))
+        y = parse_optional_float(SBReader._cell_as_text(record, settings.sb_y_htrs_column))
+        if x is not None and y is not None:
+            text = SBReader._cell_as_text(record, column)
+            out.append((x, y, (text or "").strip()))
+    return out
+
+
 def _sb_entrance_points(settings: Settings) -> list[tuple[float, float]] | None:
     """Every SB row's HTRS96 X/Y that parses; None (with a message) when SB
     cannot be read — the DMV step is then skipped, not failed."""
@@ -1092,10 +1107,13 @@ def cmd_geo_map(settings: Settings, serial: int, offline: bool = False,
     dashboard's 4G map draws. Reused while its inputs are unchanged."""
     from cave_dossier.core.normalization import parse_optional_float
     from cave_dossier.geo import mapdata
+    from cave_dossier.geo.regional import NEIGHBOUR_RADIUS_M
     from cave_dossier.georef.worker import _coordinate
 
-    cave = _find_serial_or_exit(settings, serial)
+    reader = SBReader(settings)   # one read serves the cave and its neighbours
+    cave = georef.find_by_serial(reader, settings, serial)
     if cave is None:
+        print(f"No SB row carries Redni broj {serial}.", file=sys.stderr)
         return EXIT_ERROR
     x = _coordinate(cave, settings.sb_x_htrs_column)
     y = _coordinate(cave, settings.sb_y_htrs_column)
@@ -1123,8 +1141,11 @@ def cmd_geo_map(settings: Settings, serial: int, offline: bool = False,
     choice = read_choice(leaf, choice_notes)
     if not json_out:
         print(f"Redni broj {serial}: {inputs.name or '<no name>'}  (X {x:.0f} · Y {y:.0f})")
+    locality_col = settings.sb_field_columns.get("locality", "Lokalitet")
+    neighbours = [(nx, ny, lok) for nx, ny, lok in _sb_points_with(reader, settings, locality_col)
+                  if abs(nx - x) <= NEIGHBOUR_RADIUS_M and abs(ny - y) <= NEIGHBOUR_RADIUS_M]
     data, cached, out_dir = mapdata.produce(settings, inputs, offline=offline, force=force,
-                                            choice=choice)
+                                            choice=choice, neighbours=neighbours)
     data.setdefault("notes", []).extend(n for n in choice_notes if n not in data["notes"])
     if json_out:
         print(json.dumps(data, ensure_ascii=False))
@@ -1148,6 +1169,9 @@ def cmd_geo_map(settings: Settings, serial: int, offline: bool = False,
             where = (f"{t['distance_m']:>5} m {t['bearing'] or '':<2}"
                      if t["distance_m"] is not None else "        ")
             extra = f"  – {t['reason']}" if t["reason"] else ""
+            if tier == 3:
+                support = f" {t['support']}" if t.get("support") else ""
+                extra += f"  [{t.get('source')}{support}]"
             print(f"   {mark} {where}  {t['name']}  ({t['vrsta'] or '—'}){extra}")
         if len(items) > 12:
             print(f"     … još {len(items) - 12}")

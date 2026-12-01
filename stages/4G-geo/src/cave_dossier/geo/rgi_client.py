@@ -178,7 +178,9 @@ class RGIClient:
 
     def _load_offline(self) -> object | None:
         if self._offline_gdf is not None:
-            return self._offline_gdf or None
+            # False = load failed earlier. `frame or None` raised on the second
+            # query of one client: a GeoDataFrame has no truth value (2026-12-01).
+            return None if self._offline_gdf is False else self._offline_gdf
         if self.config.offline_dir is None:
             return None
         path = self.config.offline_dir / OFFLINE_GPKG_NAME
