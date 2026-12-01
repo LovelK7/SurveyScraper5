@@ -225,6 +225,36 @@ class App:
         except layouts.LayoutError as exc:
             raise ApiError(str(exc)) from exc
 
+    # ── 3N KORAK 0 panel ────────────────────────────────────────────
+    _csurvey_status: tuple[float, dict] | None = None
+
+    def csurvey_status(self, query: dict) -> dict:
+        """GET csurvey-status — the 3N panel's icons (tools' csurvey_status.py).
+        Cached CSURVEY_STATUS_TTL s; `refresh=1` (sent after a job finishes)
+        asks again. Fail-soft: no tools, a crash -> {} and the panel shows
+        no icons."""
+        now = time.monotonic()
+        cached = self._csurvey_status
+        if cached and query.get("refresh") != "1" and now - cached[0] < CSURVEY_STATUS_TTL:
+            return cached[1]
+        tools = tools_dir()
+        script = tools / "csurvey_status.py" if tools else None
+        data: dict = {}
+        if script is not None and script.is_file():
+            try:
+                done = subprocess.run(
+                    script_argv(script, []), capture_output=True, timeout=30,
+                    encoding="utf-8", errors="replace", cwd=str(tools),
+                    stdin=subprocess.DEVNULL,
+                    env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+                lines = (done.stdout or "").strip().splitlines()
+                data = json.loads(lines[-1]) if lines else {}
+            except (OSError, subprocess.SubprocessError, ValueError):
+                data = {}
+        self._csurvey_status = (now, data)
+        return data
+
     # ── photos ──────────────────────────────────────────────────────
     PHOTO_KINDS = {"photo", "photo_processed", "queued"}
 
@@ -513,6 +543,8 @@ def make_handler(app: App):
                                                             query.get("kind", ""))}
                 if head == "layouts":
                     return app.layouts(query)
+                if head == "csurvey-status":
+                    return app.csurvey_status(query)
                 if head == "mapping-catalog" or (head in ("mapping", "mapping-theme") and len(parts) == 2):
                     return app.mapping_api("GET", parts)
                 if head == "societies":
@@ -673,6 +705,9 @@ def clear_state(state_file: Path) -> None:
 
 # ── helpers ─────────────────────────────────────────────────────────
 
+
+# s; how long the 3N KORAK 0 panel's icons are reused before asking again.
+CSURVEY_STATUS_TTL = 30.0
 
 # How long an "open in cSurvey" request waits for cSurvey's window. A big
 # survey on a slow laptop takes ~20-40 s; past this the page stops showing

@@ -207,6 +207,22 @@ a { color: var(--brand-text); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 .warnline { color: var(--stale); margin: 6px 0; }
 .errline { color: var(--danger); margin: 6px 0; }
+/* folded panels above a stage's steps (3N: cSurvey setup, Dijagnostika) */
+.panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); margin-bottom: 14px; }
+.panel.attention { border-color: var(--stale-line); }
+.panel > summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 14px;
+  cursor: pointer; list-style: none; border-radius: 12px;
+}
+.panel > summary::-webkit-details-marker { display: none; }
+.panel > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+.panel[open] > summary::before { transform: rotate(90deg); }
+.panel > summary:hover { background: var(--brand-softer); }
+.panel > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.panel-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; }
+.panel > .grid { padding: 4px 14px 14px; }
+.chip.warn { background: var(--stale-soft); color: var(--stale); border-color: var(--stale-line); }
+.chip.bad { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
 .group-title { margin: 22px 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
 /* folder buttons with icons */

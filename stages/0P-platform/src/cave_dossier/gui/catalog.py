@@ -240,19 +240,19 @@ ACTIONS: tuple[Action, ...] = (
            "tdx_zip_to_csx.py", ("{file}",), file_kind="zip",
            writes="zapisuje _recovered.csx i _recovered_prep.csx u mapu objekta",
            group="Popravak"),
-    Action("3n-k0-settings", "3N", "Postavi cSurvey na ovom računalu",
-           "Upisuje postavke programa koje 3N traži (npr. bez zaglađivanja olovkom) "
-           "– u Windowse, za ovog korisnika. Zatvori cSurvey prije pokretanja.",
-           "csurvey_app_settings.py", ("apply",),
-           writes="mijenja postavke cSurveya u Windowsima (ovaj korisnik)",
-           group="cSurvey na ovom računalu"),
     Action("3n-k0-local", "3N", "Kopiraj cSurvey na ovo računalo",
            "Kopija cSurveya s Drivea u %LOCALAPPDATA% i prečac „cSurvey” na radnoj "
            "površini: otvoren ručno s Drivea cSurvey se sruši. Ponovi kad netko "
            "zamijeni cSurvey na Driveu.",
            "csurvey_local.py", ("install",),
            writes="kopira cSurvey na ovo računalo i stavlja prečac na radnu površinu",
-           group="cSurvey na ovom računalu"),
+           group="cSurvey – instalacija i postavke"),
+    Action("3n-k0-settings", "3N", "Postavi cSurvey na ovom računalu",
+           "Upisuje postavke programa koje 3N traži (npr. bez zaglađivanja olovkom) "
+           "– u Windowse, za ovog korisnika. Zatvori cSurvey prije pokretanja.",
+           "csurvey_app_settings.py", ("apply",),
+           writes="mijenja postavke cSurveya u Windowsima (ovaj korisnik)",
+           group="cSurvey – instalacija i postavke"),
     Action("3n-k0-ngen", "3N", "Ubrzaj pokretanje cSurveya",
            "Jednom po računalu: Windows unaprijed prevede cSurvey (NGen), pa se "
            "otvara oko dvostruko brže (≈20 s → ≈10 s). Traži administratorska "
@@ -260,7 +260,7 @@ ACTIONS: tuple[Action, ...] = (
            "„Kopiraj cSurvey na ovo računalo” kad je cSurvey na Driveu zamijenjen.",
            "csurvey_ngen.py", ("install",),
            writes="prevodi cSurvey u Windowsovu predmemoriju (administratorska prava)",
-           group="cSurvey na ovom računalu"),
+           group="cSurvey – instalacija i postavke"),
     # ── 4G — geo ─────────────────────────────────────────────────────
     Action("geo-locate", "4G", "Lokalitet iz koordinata",
            "Županija, grad/općina, najbliže mjesto i lokalitet iz X/Y reda, "

@@ -49,7 +49,7 @@ So:
 That gives one rule for operators: **before your first 3N survey on a
 computer, close cSurvey before the first double-click of `SurveyScraper5.bat`** — its
 first-run setup applies them (the `csurvey_0_postavi_csurvey.bat` that did it was
-retired 2026-10-22). If cSurvey was open, run 3N › *cSurvey na ovom računalu* on the
+retired 2026-10-22). If cSurvey was open, run 3N › *cSurvey – instalacija i postavke* on the
 dashboard.
 After that, forget about it. Run it again only if:
 

@@ -730,6 +730,64 @@ async function runRecipe(r, skip) {
   } catch (e) { toast(e.message, true); }
 }
 
+// ── folded panels above a stage's steps ─────────────────────────────
+// Setting cSurvey up on this computer comes first, so its panel sits at the
+// top of 3N and opens by itself while something is missing; folded, its
+// chips still say what is done. Dijagnostika is folded the same way, never
+// at the end of the page (user, 2026-12-01).
+const TOP_GROUPS = { "cSurvey – instalacija i postavke": "setup", "Dijagnostika": "diag" };
+// [status key, {state: [chip class, text, needs attention?]}] – tools' csurvey_status.py
+const CS_CHIPS = [
+  ["local", { ok: ["on", "✓ instaliran"], missing: ["bad", "✗ nije instaliran", true],
+              old: ["warn", "↻ starija verzija – kopiraj ponovo", true] }],
+  ["settings", { ok: ["on", "✓ postavke"], bad: ["warn", "✗ postavke nisu primijenjene", true] }],
+  ["ngen", { da: ["on", "⚡ ubrzan"], ne: ["", "nije ubrzan", true],
+             zastarjelo: ["warn", "⚡ ubrzanje zastarjelo", true] }],
+];
+
+function loadCsurveyStatus(refresh) {
+  S.csStatus = S.csStatus || {};
+  api("csurvey-status" + (refresh ? "?refresh=1" : ""))
+    .then(d => { S.csStatus = d || {}; if (S.tab === "3N") render(); })
+    .catch(() => {});
+}
+
+function csChips() {
+  const st = S.csStatus || {};
+  const chips = [];
+  let attention = false;
+  for (const [key, states] of CS_CHIPS) {
+    const c = states[st[key]];
+    if (!c) continue;
+    chips.push(h("span", { class: "chip" + (c[0] ? " " + c[0] : "") }, c[1]));
+    attention = attention || !!c[2];
+  }
+  return { chips, attention };
+}
+
+function topPanel(group, list) {
+  const kind = TOP_GROUPS[group];
+  if (kind === "setup" && S.csStatus === undefined) loadCsurveyStatus(false);
+  const { chips, attention } = kind === "setup" ? csChips() : { chips: [], attention: false };
+  const key = "cd.panel." + kind;
+  // Open: what the user last chose; with nothing chosen, open only when
+  // something needs doing. Something newly needing doing opens it again.
+  const saved = recall(key);
+  const open = saved === null ? attention : saved === "1" || (attention && recall(key + ".seen") !== "1");
+  const det = h("details", { class: "panel" + (attention ? " attention" : "") },
+    h("summary", {},
+      h("span", { class: "panel-title" }, group),
+      chips.length ? h("span", { class: "chips" }, ...chips) : null,
+      kind === "setup" && attention ? h("span", { class: "muted" }, "– postavi prije prvog nacrta") : null),
+    h("div", { class: "grid" }, ...list.map(a => actionCard(a))));
+  if (open) det.open = true;
+  det.addEventListener("toggle", () => {
+    store(key, det.open ? "1" : "0");
+    store(key + ".seen", attention ? "1" : null);
+  });
+  return det;
+}
+
 // ── stage tabs ───────────────────────────────────────────────────────
 // A stage's "?" – its help.js entry, plus how a command card works when the
 // tab has any.
@@ -752,6 +810,13 @@ function renderStage(stage) {
   if (stage.label === "2B") { const c = sbCard(); if (c) out.push(h("div", { class: "grid", style: "margin-bottom:14px" }, c)); }
   if (stage.label === "5D") out.push(...renderDossier());
   if (stage.label === "5O") out.push(...renderPeopleOfCave());
+  // Setup and diagnostics come first, folded (user, 2026-12-01), in
+  // TOP_GROUPS order: setting cSurvey up before anything else.
+  const ownActions = S.catalog.actions.filter(a => a.stage === stage.label && !a.step);
+  for (const g of Object.keys(TOP_GROUPS)) {
+    const list = ownActions.filter(a => a.group === g);
+    if (list.length) out.push(topPanel(g, list));
+  }
   if (stage.label === "3N") out.push(h("div", { class: "card note", style: "margin-bottom:14px" },
     h("div", { class: "row" }, icon("nacrt", "lg"),
       h("span", { style: "flex:1" }, "Koji TopoDroid simbol postaje koji cSurvey znak, boja poligona, veličine znakova – zadano za sve objekte, a za ovaj objekt se može prilagoditi prije KORAKA 1 ili 2."),
@@ -780,7 +845,7 @@ function renderStage(stage) {
     })));
   }
   if (plain.length) out.push(h("div", { class: "grid", style: steps.length ? "margin-top:18px" : "" }, ...plain.map(a => actionCard(a))));
-  for (const g of groups) {
+  for (const g of groups.filter(g => !TOP_GROUPS[g])) {
     out.push(h("h3", { class: "group-title" }, g));
     out.push(h("div", { class: "grid" }, ...actions.filter(a => !a.step && a.group === g).map(a => actionCard(a))));
   }
@@ -1628,6 +1693,7 @@ async function poll() {
 }
 
 function onJobDone(j) {
+  if (S.csStatus !== undefined) loadCsurveyStatus(true);   // a setup button may have changed it
   toast(`${j.title}: ${j.returncode === 0 || j.returncode === 1 ? "gotovo" : "završilo s kodom " + j.returncode}`, ![0, 1].includes(j.returncode));
   if (S.broj !== null) { S.dossier = null; S.predaja = null; loadCave(); }
 }

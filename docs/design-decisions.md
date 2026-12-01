@@ -2318,3 +2318,16 @@ existing window to be reused instead.
   beside it. `check`, which needs no admin, says not done, done, or stale
   (cSurvey replaced since). A stale image only costs speed: .NET rejects it
   and compiles on the fly.
+- **Where it lives on the page (same day).** At the top of the 3N tab there
+  is a folded panel, *cSurvey – instalacija i postavke*. It holds the three
+  KORAK 0 buttons in setup order: copy, settings, speed-up. The panel used to
+  be a group at the end of the page, called *cSurvey na ovom računalu*.
+  - Its header chips come from `csurvey_status.py` through
+    `/api/csurvey-status` (cached 30 s, asked again after every job). They show
+    *instaliran* / *postavke* / *ubrzan*, or what is missing.
+  - The panel opens by itself while something needs doing. Otherwise it keeps
+    the state the user last chose (localStorage). A newly appearing problem
+    opens it again unless the user folded it away while that problem was
+    showing.
+  - *Dijagnostika* became the same kind of folded panel, right below. Any
+    stage's group named in `TOP_GROUPS` (app.js) is drawn this way.

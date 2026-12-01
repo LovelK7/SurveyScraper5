@@ -994,3 +994,20 @@ def test_open_in_csurvey_answers_once_its_window_is_up(monkeypatch, tmp_path):
     monkeypatch.undo()
     if os.name == "nt":   # a process with no window: the wait gives up, never hangs
         assert srv._wait_for_window(Proc(), timeout=0.6) is False and Proc.polls >= 2
+
+
+def test_csurvey_status_feeds_the_3n_setup_panel(server, monkeypatch, tmp_path):
+    # The 3N panel's chips come from the tools' csurvey_status.py; cached, a
+    # refresh asks again, and a broken script means no chips, never an error.
+    from cave_dossier.gui import server as srv
+    base, _, _ = server
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    script = tools / "csurvey_status.py"
+    script.write_text('import json; print(json.dumps({"local": "ok", "settings": "bad", "ngen": "ne"}))\n')
+    monkeypatch.setattr(srv, "tools_dir", lambda: tools)
+    status, body = _call(base, "/api/csurvey-status")
+    assert status == 200 and body == {"local": "ok", "settings": "bad", "ngen": "ne"}
+    script.write_text("raise SystemExit('pukla')\n")
+    assert _call(base, "/api/csurvey-status")[1]["settings"] == "bad"      # cached
+    assert _call(base, "/api/csurvey-status?refresh=1") == (200, {})
