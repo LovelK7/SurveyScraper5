@@ -208,6 +208,21 @@ a { color: var(--brand-text); }
 .warnline { color: var(--stale); margin: 6px 0; }
 .errline { color: var(--danger); margin: 6px 0; }
 .bad-text { color: var(--danger); }
+/* Croatian date field (declination.js hrDateInput): DD.MM.YYYY, weeks from Monday */
+.hrdate { position: relative; display: inline-flex; gap: 4px; align-items: center; }
+.hrcal { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); width: 232px; }
+.hrcal[hidden] { display: none; }
+.hrcal .head { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
+.hrcal .head span { flex: 1; text-align: center; font-weight: 600; }
+.hrcal .head button, .hrcal .day { border: 0; background: none; cursor: pointer; border-radius: 4px; color: inherit; font: inherit; }
+.hrcal .head button { padding: 2px 6px; }
+.hrcal .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.hrcal .dow { font-size: 11px; color: var(--muted); padding: 2px 0; }
+.hrcal .day { padding: 4px 0; }
+.hrcal .head button:hover, .hrcal .day:hover { background: var(--brand-soft); }
+.hrcal .day.today { outline: 1px solid var(--muted); }
+.hrcal .day.on { background: var(--brand); color: var(--brand-ink); }
 /* folded panels above a stage's steps (3N: cSurvey setup, Dijagnostika) */
 .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); margin-bottom: 14px; }
 .panel.attention { border-color: var(--stale-line); }

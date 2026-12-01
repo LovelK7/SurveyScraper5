@@ -39,7 +39,7 @@ const KIND_LABEL = {
 };
 
 const STAGE_ICON = {
-  home: "home", fast: "star", map3n: "nacrt", dekl3n: "nacrt", udruge: "udruge", "1T": "teren", "2B": "baza", "3N": "nacrt", "4G": "geo", "4I": "karta",
+  home: "home", fast: "star", map3n: "simboli", dekl3n: "deklinacija", udruge: "udruge", "1T": "teren", "2B": "baza", "3N": "nacrt", "4G": "geo", "4I": "karta",
   "4O": "osz", "4F": "foto", "4S": "sastavnica", "5O": "osobe", "5D": "dosje", "6P": "predaja",
 };
 const DIR_ICON = {
@@ -839,11 +839,11 @@ function renderStage(stage) {
   }
   if (stage.label === "4G") out.push(...renderGeoMap());   // geomap.js
   if (stage.label === "3N") out.push(h("div", { class: "card note", style: "margin-bottom:14px" },
-    h("div", { class: "row" }, icon("nacrt", "lg"),
+    h("div", { class: "row" }, icon("simboli", "lg"),
       h("span", { style: "flex:1" }, "Koji TopoDroid simbol postaje koji cSurvey znak, boja poligona, veličine znakova – zadano za sve objekte, a za ovaj objekt se može prilagoditi prije KORAKA 1 ili 2."),
       h("button", { class: "btn", onclick: () => setTab("map3n") }, "Mapiranje simbola →"))));
   if (stage.label === "3N") out.push(h("div", { class: "card note", style: "margin-bottom:14px" },
-    h("div", { class: "row" }, icon("nacrt", "lg"),
+    h("div", { class: "row" }, icon("deklinacija", "lg"),
       h("span", { style: "flex:1" }, "Nacrt u geografskom sjeveru (Ng) umjesto magnetskog (Nm): uključi prije KORAKA 2, a deklinacija se izračuna iz datuma i koordinata ulaza."),
       h("button", { class: "btn", onclick: () => setTab("dekl3n") }, "Deklinacija →"))));
   if (stage.label === "3N") out.push(h("div", { class: "card note", style: "margin-bottom:14px" },

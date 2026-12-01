@@ -111,7 +111,7 @@ async function resetMapping() {
 // ── page ─────────────────────────────────────────────────────────────
 function renderMapping() {
   const out = [h("div", { class: "page-head" },
-    h("span", { class: "stage-chip" }, icon("nacrt", "xl"), h("span", { class: "lbl" }, "3N")),
+    h("span", { class: "stage-chip" }, icon("simboli", "xl"), h("span", { class: "lbl" }, "3N")),
     h("div", {}, h("h1", {}, "Mapiranje simbola i poligona", helpBtn("map3n")),
       h("div", { class: "sub" }, "TopoDroid → cSurvey: koji znak, linija, površina i boja poligona nastaje iz skice. Zadano vrijedi za sve objekte; izmjene ovdje samo za odabrani objekt.")),
     h("div", { class: "spacer" }),

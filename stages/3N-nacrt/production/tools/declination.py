@@ -9,7 +9,7 @@ touched, Therion applies the declination, and warping carries the bound sketch
 onto the rotated centerline (T1 spike, brief §6a). `off` puts it back.
 
     python declination.py show  FILE | INTAKE --sb N  [--json]
-    python declination.py apply FILE | INTAKE --sb N  [--date YYYY-MM-DD] [--value DEG]
+    python declination.py apply FILE | INTAKE --sb N  [--date DD.MM.YYYY] [--value DEG]
                                 [--htrs X Y | --latlon LAT LON] [--no-recalc]
     python declination.py off   FILE | INTAKE --sb N  [--no-recalc]
 
@@ -116,17 +116,24 @@ def parse_date(text):
         return None
 
 
+def hr_date(d):
+    """A date as Croatian operators write it: DD.MM.YYYY (user, 2026-12-01)."""
+    if isinstance(d, str):
+        d = parse_date(d)
+    return d.strftime("%d.%m.%Y") if d else "-"
+
+
 def date_problem(d, today=None):
     """Why `d` cannot be used (D4), or None."""
     today = today or datetime.date.today()
     if d is None:
         return "datum nedostaje ili nije citljiv"
     if d > today:
-        return "datum %s je u buducnosti" % d.isoformat()
+        return "datum %s je u buducnosti" % hr_date(d)
     if d < MODEL_FIRST:
-        return "datum %s je prije 2010. (model WMM pokriva 2010%s2029)" % (d.isoformat(), EN_DASH)
+        return "datum %s je prije 2010. (model WMM pokriva 2010%s2029)" % (hr_date(d), EN_DASH)
     if d > MODEL_LAST:
-        return "datum %s je nakon 2029. (treba noviji pygeomag)" % d.isoformat()
+        return "datum %s je nakon 2029. (treba noviji pygeomag)" % hr_date(d)
     return None
 
 
@@ -728,7 +735,7 @@ def main(argv=None):
     ap.add_argument("input", nargs="+", help="survey file(s), or the intake folder with --sb")
     ap.add_argument("--sb", nargs="+", metavar="BROJ",
                     help="with a folder input: that cave's SB_<broj>_... leaf")
-    ap.add_argument("--date", help="survey date YYYY-MM-DD for every session (overrides)")
+    ap.add_argument("--date", help="survey date DD.MM.YYYY (or YYYY-MM-DD) for every session (overrides)")
     ap.add_argument("--value", type=float, help="declination in degrees, east positive")
     ap.add_argument("--htrs", nargs=2, type=float, metavar=("X", "Y"))
     ap.add_argument("--latlon", nargs=2, type=float, metavar=("LAT", "LON"))
@@ -743,7 +750,7 @@ def main(argv=None):
     if args.date:
         date = parse_date(args.date)
         if date is None:
-            print("ERROR: --date %r nije datum (YYYY-MM-DD)" % args.date, file=sys.stderr)
+            print("ERROR: --date %r nije datum (DD.MM.YYYY)" % args.date, file=sys.stderr)
             return 2
     targets = _targets(args)
     if not targets:
@@ -794,12 +801,12 @@ def _print_show(info):
         info["label"], st["mode"], "  GPS UKLJUCEN" if st["gps"] else ""))
     for s in st["sessions"]:
         print("    sesija %-24s datum %s  deklinacija %s" % (
-            s["id"] or "(bez datuma)", s["date"] or "-",
+            s["id"] or "(bez datuma)", hr_date(s["date"]),
             "%.2f°" % s["declination"] if s["enabled"] else "iskljucena"))
     print("    koordinate:  %s" % info["coords"])
     for r in info["computed"]:
         print("    izracun:     %s  %s" % (
-            r["date"] or "-", r["error"] or "%.2f° (%s)" % (r["value"], r["model"])))
+            hr_date(r["date"]), r["error"] or "%.2f° (%s)" % (r["value"], r["model"])))
     setting = info["setting"]
     print("    postavka:    %s" % ("ukljucena (%s)" % setting["path"] if setting["enabled"]
                                    else "iskljucena" + (" (%s)" % setting["path"]
