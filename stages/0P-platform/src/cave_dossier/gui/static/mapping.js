@@ -428,11 +428,52 @@ function sizesCard() {
       h("button", { class: "btn small", onclick: () => { const v = $("#add-label").value.trim(); if (v) { labels[v] = "large"; render(); } } }, "+ oznaka")));
 }
 
+// Small "without → with" sketches beside each import option (user, 2026-12-01).
+// Left of the arrow: what happens with the option off; right: with it on.
+// 120 x 44, drawn in the page's colours (classes in app.css .imp-ill).
+const IMPORT_ILL = {
+  // a slope line: straight polyline, no ticks -> smooth curve with its ticks
+  spline_linetypes: `<polyline class="w" points="4,34 16,14 30,28 46,10"/>
+    <path class="w" d="M74,34 C82,10 96,34 116,10"/>
+    <path class="t" d="M79,24 l6,3 M86,19 l5,5 M95,22 l3,6 M104,22 l-2,6 M110,16 l-4,5"/>`,
+  // water: the plain fill -> cSurvey's "not standard" water, with waves
+  nonstandard_water: `<rect class="wf" x="4" y="8" width="42" height="28" rx="6"/>
+    <rect class="wf" x="74" y="8" width="42" height="28" rx="6"/>
+    <path class="wv" d="M78,17 q4,-4 8,0 t8,0 t8,0 t8,0 M78,26 q4,-4 8,0 t8,0 t8,0 t8,0"/>`,
+  // separate wall strokes with gaps -> one closed border, filled
+  wall_merge: `<path class="w" d="M6,12 L22,8"/><path class="w2" d="M26,9 L44,14 L44,26"/><path class="w3" d="M42,32 L20,36 L6,30"/>
+    <path class="w fill" d="M76,12 L92,8 L114,14 L114,30 L92,36 L76,30 Z"/>`,
+  // ticks on the wrong side of one stroke -> all toward the inside
+  wall_orientation: `<path class="w" d="M4,14 H46 M4,32 H46"/><path class="t" d="M10,14 v5 M20,14 v5 M30,14 v-5 M40,14 v-5 M10,32 v-5 M20,32 v-5 M30,32 v-5 M40,32 v-5"/>
+    <path class="bad" d="M28,6 h14"/>
+    <path class="w" d="M74,14 H116 M74,32 H116"/><path class="t" d="M80,14 v5 M90,14 v5 M100,14 v5 M110,14 v5 M80,32 v-5 M90,32 v-5 M100,32 v-5 M110,32 v-5"/>`,
+  // a passage's two walls: the fill cuts across (bow-tie) -> follows the passage
+  wall_reorder: `<path class="fillbad" d="M4,12 L46,12 L4,32 L46,32 Z"/><path class="w" d="M4,12 H46 M4,32 H46"/>
+    <path class="fill" d="M74,12 H116 V32 H74 Z"/><path class="w" d="M74,12 H116 M74,32 H116"/>`,
+  // wall:blocks without its own mapping: cSurvey's empty X -> the plain wall
+  strip_line_subtypes: `<text x="25" y="12" class="lbl">wall:blocks</text><path class="bad" d="M19,21 l12,12 M31,21 l-12,12"/>
+    <text x="95" y="13" class="lbl">wall</text><path class="w" d="M74,30 H116"/>`,
+  // clay-area -> clay
+  strip_area_suffix: `<text x="25" y="13" class="lbl">clay-area</text><path class="bad" d="M18,22 l12,12 M30,22 l-12,12"/>
+    <text x="95" y="13" class="lbl">clay</text><rect class="wf2" x="78" y="20" width="34" height="18" rx="4"/>
+    <path class="dots" d="M84,26 h.1 M92,30 h.1 M100,25 h.1 M106,32 h.1 M88,34 h.1 M97,34 h.1"/>`,
+};
+
+function importIll(key) {
+  const art = IMPORT_ILL[key];
+  if (!art) return null;
+  const span = h("span", { class: "imp-ill", "aria-hidden": "true" });
+  span.innerHTML = `<svg viewBox="0 0 120 44" width="120" height="44">${art}
+    <path class="arr" d="M53,22 h13 m-4,-4 l4,4 l-4,4"/></svg>`;
+  return span;
+}
+
 function importCard() {
   const p = post(), g = (M.edit.generic = M.edit.generic || {}), dp = defPost(), dg = M.data.default.generic || {};
   const box = (obj, def, key, label, help) => h("label", { class: "cl-field" + (!same(obj[key], def[key]) ? " changed" : "") },
     h("input", { type: "checkbox", checked: !!obj[key], onchange: e => { obj[key] = e.target.checked; refreshStatus(); } }),
-    h("span", {}, h("b", {}, label), h("div", { class: "help", style: "margin:0" }, help)));
+    h("span", { class: "cl-label" }, h("b", {}, label), h("div", { class: "help", style: "margin:0" }, help)),
+    importIll(key));
   return h("div", { class: "card" },
     h("h2", {}, "Uvozne postavke"),
     box(p, dp, "spline_linetypes", "Linije u splajnove (KORAK 2)", "Bez ovoga kosine, skokovi i sl. ne pokazuju strelice i crtice."),
