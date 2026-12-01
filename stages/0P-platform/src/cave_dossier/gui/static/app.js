@@ -1704,12 +1704,20 @@ function renderJobs() {
   $("#job-tabs").replaceChildren(...list.map(j => h("button", {
     class: "job-tab" + (j.id === S.activeJob ? " active" : ""),
     onclick: () => { S.activeJob = j.id; renderJobs(); },
-  }, h("span", { class: "st" }, j.running ? "●" : (j.returncode === 0 || j.returncode === 1) ? "✓" : "✗"), `#${j.id} ${j.title}`)));
+  }, h("span", { class: "st" + (j.running ? " spin" : "") }, j.running ? "" : (j.returncode === 0 || j.returncode === 1) ? "✓" : "✗"), `#${j.id} ${j.title}`)));
   const j = S.jobs.get(S.activeJob);
   const out = $("#job-output");
   const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
   out.textContent = j ? hrDash(j.text) : "Još ništa nije pokrenuto. Pokreni naredbu s bilo koje kartice.";
   if (atBottom) out.scrollTop = out.scrollHeight;
+  // A running job spins in its tab and beside "Ispis" (seen with the console
+  // folded too), and its output ends in a ticking "radi…" line: KORAK 3b's
+  // cSurvey print says nothing for a minute (user, 2026-12-01).
+  $("#console-toggle").classList.toggle("busy", list.some(x => x.running));
+  if (j && j.running) {
+    const s = Math.max(0, Math.round(Date.now() / 1000 - (j.started || Date.now() / 1000)));
+    out.textContent += (out.textContent ? "\n" : "") + `⏳ radi… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
   $("#job-kill").disabled = !(j && j.running);
   $("#job-input").disabled = !(j && j.running);
   $("#job-copy").disabled = !j;

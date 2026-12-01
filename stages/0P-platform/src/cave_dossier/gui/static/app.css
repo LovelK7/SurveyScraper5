@@ -454,6 +454,14 @@ h1 .qhelp { width: 22px; height: 22px; font-size: 13px; }
 }
 .job-tab.active { border-color: var(--gold-500); }
 .job-tab .st { margin-right: 5px; }
+/* a running job: a spinner in its tab and beside "Ispis" (spin: app.css toast) */
+.job-tab .st.spin, .console-title.busy::after {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px;
+  border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin .8s linear infinite;
+}
+.console-title.busy::after { content: ""; margin-left: 8px; color: var(--gold-500); }
+@media (prefers-reduced-motion: reduce) { .job-tab .st.spin, .console-title.busy::after { animation-duration: 2.4s; } }
 .console-actions { display: flex; gap: 6px; }
 .console .btn { background: #1f1c14; border-color: #332e20; color: var(--console-ink); }
 .console .btn:hover { border-color: var(--gold-500); }
