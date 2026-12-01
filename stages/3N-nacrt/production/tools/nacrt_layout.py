@@ -332,6 +332,15 @@ def choose_layout(plan, profile, *, page=A4_PORTRAIT_MM, title_block=TITLE_BLOCK
         alternatives.append(layout)
         if len(alternatives) >= max_alternatives:
             break
+    # One scale for both designs is always on offer (user, 2026-12-01: cer-1p
+    # got 1:400/1:500 and 1:500/1:400, never 1:500 for both). `_dominated`
+    # drops it as a "downscale", so the best equal pair comes back right
+    # after the suggestion, in place of the last alternative if the menu is full.
+    if max_alternatives > 0 and not any(
+            l.plan_scale == l.profile_scale for l in [best] + alternatives):
+        same = next((l for _, l in ranked if l.plan_scale == l.profile_scale), None)
+        if same is not None:
+            alternatives = [same] + alternatives[:max_alternatives - 1]
     return best, alternatives, ""
 
 

@@ -329,3 +329,17 @@ def test_sketch_row_puts_sheets_side_by_side():
     lines = nacrt_layout.sketch_row([best] + alternatives, ["1)", "2)"])
     assert lines[0].startswith("1)") and "2)" in lines[0]
     assert lines[1].count("+--") == 2
+
+
+def test_one_scale_for_both_is_always_on_offer():
+    # cer-1p, 2026-12-01: the menu held 1:400/1:500 and 1:500/1:400 only; the
+    # equal pair was dropped as a "downscale". It now follows the suggestion.
+    best, alternatives, _ = choose_layout(BBox(60, 64), BBox(60.28, 23.58))
+    assert best.plan_scale != best.profile_scale
+    assert (alternatives[0].plan_scale, alternatives[0].profile_scale) == (500, 500)
+    assert alternatives[0].mjerilo == "1:500"
+    _, only_one, _ = choose_layout(BBox(60, 64), BBox(60.28, 23.58), max_alternatives=1)
+    assert [(l.plan_scale, l.profile_scale) for l in only_one] == [(500, 500)]
+    for plan, profile in [(BBox(4, 9), BBox(5, 10)), (BBox(3, 4), BBox(50, 30)), (BBox(6, 8), BBox(36, 12))]:
+        best, alternatives, _ = choose_layout(plan, profile)
+        assert any(l.plan_scale == l.profile_scale for l in [best] + alternatives)
