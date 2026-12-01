@@ -95,8 +95,20 @@ function helpBtn(key) {
     onclick: ev => { ev.preventDefault(); toast(text); } }, "?");
 }
 async function openTarget(body) {
-  try { await api("gost-open", { id: G.id, path: body.path, reveal: !!body.reveal, csurvey: body.what === "csurvey" }); }
-  catch (e) { toast(e.message, true); }
+  await openFile(body.path, body.what === "csurvey", !!body.reveal);
+}
+// cSurvey takes a while to start and load a survey; the server answers only
+// once its window is up, and until then the page shows it is working.
+function busy(msg) {
+  const t = $("#toast");
+  clearTimeout(toastTimer);
+  t.textContent = msg;
+  t.className = "toast show busy";
+  document.body.classList.add("busy");
+  return () => {
+    document.body.classList.remove("busy");
+    if (t.classList.contains("busy")) t.className = "toast";
+  };
 }
 // mapping.js links to "3N" (back to the steps) and to the repo docs (main page).
 function setTab(tab) {
@@ -347,9 +359,13 @@ async function uploadAll(files) {
   render();
 }
 
-async function openFile(path, csurvey) {
-  try { await api("gost-open", { id: G.id, path, csurvey: !!csurvey }); }
-  catch (e) { toast(e.message, true); }
+async function openFile(path, csurvey, reveal) {
+  const done = csurvey ? busy("Otvaram cSurvey…") : () => {};
+  try {
+    const r = await api("gost-open", { id: G.id, path, csurvey: !!csurvey, reveal: !!reveal });
+    done();
+    if (csurvey && !r.ready) toast("cSurvey se još pokreće – pričekaj njegov prozor.");
+  } catch (e) { done(); toast(e.message, true); }
 }
 
 async function runStep(s, file, layout, dryRun) {

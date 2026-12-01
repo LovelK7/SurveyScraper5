@@ -974,3 +974,23 @@ def test_gost_layouts_only_for_the_projects_own_postp(server, gost_root, tmp_pat
     assert status == 400 and "Nije _postp" in body["error"]
     assert _call(base, "/api/gost-mapping?id=../x")[0] == 400
     assert _call(base, "/api/gost-mapping?id=../x&reset=1", {})[0] == 400
+
+
+def test_open_in_csurvey_answers_once_its_window_is_up(monkeypatch, tmp_path):
+    # The page shows "Otvaram cSurvey…" until this answer; `ready` says whether
+    # the window was seen or the wait gave up (the page then says it is still starting).
+    from cave_dossier.gui import server as srv
+
+    class Proc:
+        pid, polls = 4242, 0
+
+        def poll(self):
+            Proc.polls += 1
+            return None
+
+    monkeypatch.setattr(srv.subprocess, "Popen", lambda argv, **kw: Proc())
+    monkeypatch.setattr(srv, "_wait_for_window", lambda proc: proc.pid == 4242)
+    assert srv._open_with_os(tmp_path / "a.csx", app=tmp_path / "cSurveyPC.exe") is True
+    monkeypatch.undo()
+    if os.name == "nt":   # a process with no window: the wait gives up, never hangs
+        assert srv._wait_for_window(Proc(), timeout=0.6) is False and Proc.polls >= 2

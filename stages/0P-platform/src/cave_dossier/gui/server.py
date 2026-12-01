@@ -319,8 +319,8 @@ class App:
             app = csurvey_exe(self.ws.drive_root)
             if app is None:
                 raise ApiError("cSurvey nije pronađen (C:\\csurvey64 ili CSURVEY_DIR u .env).")
-        self.opener(target, app=app, reveal=bool(body.get("reveal")))
-        return {"opened": str(target)}
+        ready = self.opener(target, app=app, reveal=bool(body.get("reveal")))
+        return {"opened": str(target), "ready": bool(ready)}
 
     def open(self, body: dict) -> dict:
         what = body.get("what")
@@ -357,8 +357,8 @@ class App:
             raise ApiError("Putanja je izvan Drivea i radnog prostora.", HTTPStatus.FORBIDDEN)
         if not target.exists():
             raise ApiError(f"Ne postoji: {target}", HTTPStatus.NOT_FOUND)
-        self.opener(target, app=app, reveal=reveal)
-        return {"opened": str(target)}
+        ready = self.opener(target, app=app, reveal=reveal)
+        return {"opened": str(target), "ready": bool(ready)}
 
 
 # ── HTTP ────────────────────────────────────────────────────────────
@@ -674,13 +674,53 @@ def clear_state(state_file: Path) -> None:
 # ── helpers ─────────────────────────────────────────────────────────
 
 
-def _open_with_os(target: Path, app: Path | None = None, reveal: bool = False) -> None:
+# How long an "open in cSurvey" request waits for cSurvey's window. A big
+# survey on a slow laptop takes ~20-40 s; past this the page stops showing
+# "loading" and says cSurvey is still starting.
+APP_WINDOW_TIMEOUT = 120.0
+
+
+def _wait_for_window(proc: subprocess.Popen, timeout: float = APP_WINDOW_TIMEOUT) -> bool:
+    """True once `proc` shows a visible top-level window. cSurvey has no splash
+    screen, so its first window is the main one, up after the survey has loaded.
+    False on timeout, if the process exits first, or off Windows (no way to tell)."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def each(hwnd, _lparam):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == proc.pid and user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd):
+            found.append(hwnd)
+            return False
+        return True
+
+    callback = proto(each)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        user32.EnumWindows(callback, 0)
+        if found:
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def _open_with_os(target: Path, app: Path | None = None, reveal: bool = False) -> bool:
+    """Open `target`; with `app` (cSurvey), wait until its window is up so the
+    page can show "loading" meanwhile. Returns whether the window was seen."""
     if app is not None:
         # cSurvey lowercases a bare filename argument (cCommandLineParameters.vb:142)
         # and Drive's .shortcut-targets-by-id\<ID>\… paths stop resolving once the
         # ID is lowercased; the value of filename=… keeps its case.
-        subprocess.Popen([str(app), f"filename={target}"], close_fds=True)
-        return
+        proc = subprocess.Popen([str(app), f"filename={target}"], close_fds=True)
+        return _wait_for_window(proc)
     if os.name == "nt":
         if reveal:
             # A list argv would quote the whole "/select,G:\My Drive\…" token,
@@ -689,9 +729,10 @@ def _open_with_os(target: Path, app: Path | None = None, reveal: bool = False) -
             subprocess.Popen(f'explorer /select,"{os.path.normpath(target)}"')
         else:
             os.startfile(str(target))  # noqa: S606 — the whole point: open in its app
-        return
+        return True
     opener = "open" if sys.platform == "darwin" else "xdg-open"
     subprocess.Popen([opener, str(target.parent if reveal else target)])
+    return True
 
 
 def _join(args: list[str]) -> str:

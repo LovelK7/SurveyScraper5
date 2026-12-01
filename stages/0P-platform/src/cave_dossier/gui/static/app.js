@@ -178,8 +178,27 @@ async function api(path, body) {
   return data;
 }
 
+// cSurvey takes a while to start and load a survey; the server answers only
+// once its window is up, and until then the page shows it is working.
+function busy(msg) {
+  const t = $("#toast");
+  clearTimeout(toast._t);
+  t.textContent = msg;
+  t.className = "toast show busy";
+  document.body.classList.add("busy");
+  return () => {
+    document.body.classList.remove("busy");
+    if (t.classList.contains("busy")) t.className = "toast";
+  };
+}
+
 async function openTarget(body) {
-  try { await api("open", body); } catch (e) { toast(e.message, true); }
+  const done = body.what === "csurvey" ? busy("Otvaram cSurvey…") : () => {};
+  try {
+    const r = await api("open", body);
+    done();
+    if (body.what === "csurvey" && !r.ready) toast("cSurvey se još pokreće – pričekaj njegov prozor.");
+  } catch (e) { done(); toast(e.message, true); }
 }
 
 const fmtTime = ts => ts ? new Date(ts * 1000).toLocaleString("hr-HR", {
