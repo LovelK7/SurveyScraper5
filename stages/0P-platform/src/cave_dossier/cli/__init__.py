@@ -1088,6 +1088,20 @@ def cmd_geo_locate(settings: Settings, serial: int, offline: bool = False) -> in
           + (f"  [{finding.najblize_mjesto_source}]" if finding.najblize_mjesto_source else ""))
     print(f"  Lokalitet:       {finding.lokalitet or '—'}"
           + (f"  [{finding.lokalitet_source}]" if finding.lokalitet_source else ""))
+    # The 4G map's saved choice outranks both (D1, 2026-12-01) — shown so
+    # this debug command never disagrees with what the OSZ will say.
+    from cave_dossier.geo.locality_choice import read_choice
+    from cave_dossier.intake.scanner import find_cave_leaf, intake_root
+
+    root = intake_root(settings)
+    choice_notes: list[str] = []
+    choice = read_choice(find_cave_leaf(root, serial) if root is not None else None, choice_notes)
+    if choice is not None:
+        print(f"  Lokalitet (izbor na karti): {choice.text}  [operator – ima prednost]")
+        if choice.moved_from(x, y):
+            print("  ! izbor je napravljen za drugu točku ulaza – provjeri na karti")
+    for note in choice_notes:
+        print(f"  ! {note}")
     if finding.rgi_hits:
         label = "offline fallback" if finding.rgi_offline_fallback else "WFS"
         print(f"  RGI ({label}, {len(finding.rgi_hits)} pogodaka ≤ "

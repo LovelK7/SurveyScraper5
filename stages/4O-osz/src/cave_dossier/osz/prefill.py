@@ -44,6 +44,7 @@ from cave_dossier.core.normalization import normalize_lookup_key, parse_optional
 from cave_dossier.core.paths import workspace
 from cave_dossier.geo import elevation as elevation_mod
 from cave_dossier.geo import locality as locality_mod
+from cave_dossier.geo.locality_choice import read_choice
 from cave_dossier.intake.scanner import find_cave_leaf
 from cave_dossier.osz import pristupi
 from cave_dossier.osz.addresses import KARTA_FRAME, TEMPLATE_VERSION, V10
@@ -137,7 +138,10 @@ def run_prefill(
             "SB red nema upotrebljive X/Y HTRS koordinate – lokacija, kota i karta preskočeni."
         )
 
-    _resolve_fields(settings, cave, result, x_htrs, y_htrs, finding, kota_finding)
+    # The operator's Lokalitet choice from the 4G map (D1, user 2026-12-01):
+    # lokalitet-objekt.json in the cave's leaf outranks SB and the finder.
+    choice = read_choice(intake_folder, result.notes) if intake_folder is not None else None
+    _resolve_fields(settings, cave, result, x_htrs, y_htrs, finding, kota_finding, choice)
 
     run_dir = RUNS_DIR / georef.padded_serial(serial)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -272,6 +276,7 @@ def _resolve_fields(
     y_htrs: float | None,
     finding,
     kota_finding,
+    choice=None,
 ) -> None:
     fields = result.fields
 
@@ -346,8 +351,37 @@ def _resolve_fields(
                     source="RGI (najbliži toponim)",
                 ))
 
+    if choice is not None:
+        _apply_locality_choice(settings, cave, result, choice, x_htrs, y_htrs)
+
     _resolve_kota(settings, cave, result, kota_finding, lidar)
     _resolve_pristup(result)
+
+
+LOCALITY_CHOICE_SOURCE = "izbor na karti (4G)"
+
+
+def _apply_locality_choice(settings: Settings, cave: CaveRow, result: PrefillResult,
+                           choice, x_htrs: float | None, y_htrs: float | None) -> None:
+    """Lokalitet = the operator's map choice (source ``operator``): it beats
+    SB and the RGI pick (D1), already ordered small -> regional (D3). SB is
+    never written: a differing SB value gets a correction row in
+    dopune-sb.csv instead of the finder's proposal."""
+    column = _field_column(settings, "locality") or "Lokalitet"
+    result.fields["lokalitet"] = FieldValue(value=choice.text, source="operator",
+                                            note=LOCALITY_CHOICE_SOURCE)
+    if x_htrs is not None and y_htrs is not None and choice.moved_from(x_htrs, y_htrs):
+        result.notes.append("Izbor lokaliteta napravljen je za drugu točku ulaza "
+                            "– provjeri ga na karti (4G).")
+    result.sb_updates = [u for u in result.sb_updates if u.column != column]
+    sb_value = _sb_text(cave, column)
+    if not sb_value:
+        result.sb_updates.append(SBUpdate(column=column, value=choice.text,
+                                          source=LOCALITY_CHOICE_SOURCE))
+    elif normalize_lookup_key(sb_value) != normalize_lookup_key(choice.text):
+        result.sb_updates.append(SBUpdate(column=column, value=choice.text,
+                                          source=LOCALITY_CHOICE_SOURCE,
+                                          note=f"ispravak – SB kaže '{sb_value}'"))
 
 
 def _resolve_pristup(result: PrefillResult) -> None:
@@ -734,6 +768,10 @@ def _migrate_old_osz(old_path: Path, result: PrefillResult, run_dir: Path):
         if existing is None or not existing.value:
             result.fields[key] = FieldValue(value=value, source="stari-osz")
             carried += 1
+        elif key == "lokalitet" and existing.source == "operator":
+            # The operator chose on the map (D1): an old document's extra
+            # tokens are exactly what they may have unticked.
+            continue
         elif key == "lokalitet":
             # SB carries ONE locality by convention; the OSZ keeps multiple
             # (user, 2026-09-01, SB 1252). Merge: SB's value is always in,

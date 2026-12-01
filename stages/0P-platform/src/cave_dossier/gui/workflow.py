@@ -156,8 +156,14 @@ def build(detail: dict, osz_fields: dict | None = None, osz_note: str = "",
             and backfill.get("osz_mtime_before")
             and abs(osz["modified"] - float(backfill["osz_mtime_after"])) <= 2):
         osz_for_compose = dict(osz, modified=float(backfill["osz_mtime_before"]))
+    # A Lokalitet chosen on the 4G map after the OSZ was made is not in it yet
+    # (4G project 0001: the choice outranks SB and the finder).
+    choice = next((f for f in files if f["name"].lower() == "lokalitet-objekt.json"), None)
+    osz_status, osz_note = ("done" if osz else "todo"), ""
+    if osz and choice and _older(osz, choice):
+        osz_status, osz_note = "stale", "Lokalitet promijenjen na karti (4G) – ponovi Pripremi OSZ."
     add(Step("osz-prefill", "auto", "OSZ pripremljen (SB + geo + karta)", "4O",
-             "done" if osz else "todo",
+             osz_status, osz_note,
              action="osz-prefill", files=_names(osz)))
 
     # ── ručni rad ───────────────────────────────────────────────────

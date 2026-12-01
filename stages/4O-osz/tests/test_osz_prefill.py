@@ -876,3 +876,42 @@ def test_kota_is_whole_metres():
     assert prefill._format_number(prefill._round_kota(671.149)) == "671"
     assert prefill._format_number(prefill._round_kota(671.5)) == "672"
     assert prefill._round_kota(None) is None
+
+
+def test_prefill_operator_locality_choice_wins(intake_settings, geo_stubs, run_dir, monkeypatch):
+    """4G project 0001, D1: the Lokalitet ticked on the 4G map
+    (lokalitet-objekt.json in the leaf) beats SB and the finder; an old OSZ's
+    extra tokens are NOT merged back in (the operator may have unticked
+    them); SB gets a correction proposal in dopune-sb.csv, never a write."""
+    _template_guard()
+    monkeypatch.setattr(prefill.georef, "delivery_paths", lambda s, serial: None)
+    from cave_dossier.geo.locality_choice import write_choice
+    from cave_dossier.osz.writer import OszDocument
+
+    leaf = intake_settings.local_drive_root / "!Za digitalizirat" / "SB_1_x"
+    leaf.mkdir(parents=True)
+    doc = OszDocument(TEMPLATE)
+    doc.fill_plain(1, 6, 1, "Testni kras, Mela sapca, PP Učka")  # old lokalitet
+    doc.save(leaf / "Zapisnik_star.docx")
+    write_choice(leaf, ["Računati dolac", "Ćićarija"])
+
+    result = prefill.run_prefill(intake_settings, 1).result           # SB: "Testni kras"
+    assert result.fields["lokalitet"].value == "Računati dolac, Ćićarija"
+    assert result.fields["lokalitet"].source == "operator"
+    rows = [u for u in result.sb_updates if u.column == "Lokalitet"]
+    assert len(rows) == 1 and rows[0].value == "Računati dolac, Ćićarija"
+    assert "SB kaže 'Testni kras'" in rows[0].note
+
+
+def test_prefill_operator_choice_equal_to_sb_proposes_nothing(intake_settings, geo_stubs,
+                                                              run_dir, monkeypatch):
+    _template_guard()
+    monkeypatch.setattr(prefill.georef, "delivery_paths", lambda s, serial: None)
+    from cave_dossier.geo.locality_choice import write_choice
+
+    leaf = intake_settings.local_drive_root / "!Za digitalizirat" / "SB_1_x"
+    leaf.mkdir(parents=True)
+    write_choice(leaf, ["TESTNI KRAS"])                              # same, other case
+    result = prefill.run_prefill(intake_settings, 1).result
+    assert result.fields["lokalitet"].source == "operator"
+    assert not [u for u in result.sb_updates if u.column == "Lokalitet"]

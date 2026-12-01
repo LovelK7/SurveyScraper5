@@ -1116,3 +1116,14 @@ def test_geo_map_endpoints(server, monkeypatch, tmp_path):
     Done.returncode, Done.stdout, Done.stderr = 2, "", "No SB row carries Redni broj 1220."
     status, body = _call(base, "/api/geo-map", {"broj": 1220})
     assert status == 400 and "No SB row" in body["error"]
+
+
+def test_workflow_locality_choice_after_the_osz_makes_it_stale():
+    # 4G project 0001: a Lokalitet saved on the map after the OSZ was made is
+    # not in the OSZ yet – "Pripremi OSZ" turns amber and says why.
+    files = [_f("osz", "SB_1220_OSZ.docx", 100), _f("other", "lokalitet-objekt.json", 50)]
+    detail = {"leaves": [{}], "files": files, "karta": {"exists": True}}
+    assert _states(workflow.build(detail))["osz-prefill"] == "done"
+    files[1] = _f("other", "lokalitet-objekt.json", 200)
+    step = next(s for s in workflow.build(detail) if s.id == "osz-prefill")
+    assert step.status == "stale" and "karti" in step.note
