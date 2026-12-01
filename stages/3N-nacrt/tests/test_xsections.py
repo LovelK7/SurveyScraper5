@@ -129,7 +129,8 @@ def test_a_wall_in_the_way_sends_the_section_to_the_other_end_of_the_cut():
     assert anchor == (4.0, -3.0 - xs.XS_GAP - 1.1)          # the sketch reaches y=+1.1 on that side
 
 
-def test_no_room_anywhere_still_moves_the_sketch_and_says_so():
+def test_no_room_anywhere_still_moves_the_sketch_and_says_so(monkeypatch):
+    monkeypatch.setattr(xs, "RING_MAX", 10.0)              # the field below is wider
     walls = "".join('<item layer="5" cave="C" branch="" type="4" category="1"><pen type="1" />'
                     '<points data="-50.00 %d.00 B 50.00 %d.00 " /></item>' % (y, y) for y in range(-30, 31, 2))
     root = _csx(walls_extra=walls)
@@ -182,3 +183,40 @@ def test_korak2_places_sections_and_reports_them(tmp_path, capsys):
     said = capsys.readouterr().out
     assert "presjeci premjesteni uz liniju reza: xx1" in said
     assert "oznaka presjeka u tlocrtu: xx1 (vlak A–B)" in said
+
+
+def test_a_section_never_lands_on_or_inside_one_already_placed():
+    # cer-1p 2026-11-29: xx4's cut-line push found no room and it fell back onto
+    # xx1; a box swallowing the new spot whole must count as taken too.
+    local = [(-1.0, -1.0), (1.0, 1.0)]
+    cut = ((4.0, -3.0), (4.0, 3.0))
+    free, ok = xs._place_origin((4.2, 3.4), local, cut, [])
+    assert ok and free == (4.0, 3.0 + xs.XS_GAP + 1.0)
+    big = (-30.0, 2.0, 30.0, 30.0)                         # covers that end and its whole push
+    other, ok = xs._place_origin((4.2, 3.4), local, cut, [], taken=[big])
+    assert ok and other == (4.0, -3.0 - xs.XS_GAP - 1.0)   # the cut's other end
+    both = [big, (-30.0, -30.0, 30.0, -2.0)]
+    o, ok = xs._place_origin((4.2, 3.4), local, cut, [], taken=both)
+    box = (o[0] - 1, o[1] - 1, o[0] + 1, o[1] + 1)
+    assert ok and not any(xs._boxes_meet(xs._grow(box, xs.CLEARANCE), t) for t in both)
+    assert abs(o[1]) < 2.0                                 # beside the cut end, off both boxes
+
+
+def test_two_sections_cut_at_the_same_place_end_up_apart():
+    root = _csx()
+    xsecs = root.find("crosssections")
+    XID2 = "33333333-3333-3333-3333-333333333333"
+    ET.SubElement(xsecs, "crosssection", id=XID2, design="0", crosssection="1")
+    signs = root.find("plan/layers/layer[@type='6']/items")
+    signs.append(ET.fromstring('<item layer="6" name="xx2" cave="C" branch="" type="9" category="96" text="xx2" segment="%s">'
+                               '<points data="4.30 3.50 S%s " /></item>' % (SEG, SEG)))
+    walls = root.find("plan/layers/layer[@type='5']/items")
+    for it in ET.fromstring("<x>%s</x>" % _sketch().replace(XID, XID2)):
+        walls.append(it)
+    cut2 = ET.fromstring(CUT.replace("xx1", "xx2"))
+    root.find("plan/layers/layer[@type='2']/items").append(cut2)
+    rows = xs.fix(root)
+    assert [r["moved"] for r in rows] == [True, True] and not any(r["notes"] for r in rows)
+    boxes = [xs._bbox([(float(p["x"]), float(p["y"])) for it in root.iter("item") if it.get("crosssection") == x
+                       for p in wo.parse_points(it.find("points").get("data"))[1]]) for x in (XID, XID2)]
+    assert not xs._boxes_meet(*boxes)

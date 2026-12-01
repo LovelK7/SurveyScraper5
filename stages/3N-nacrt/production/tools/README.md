@@ -164,7 +164,9 @@ coordinates and a GUI open never warps it onto the sign. KORAK 2
 
 - the drawing and its sign move together **beside the cut**, along TopoDroid's
   drawn cut line, past its end, clear of walls, shots, splays and the other
-  sections (the cut's other end is tried when that is shorter);
+  sections (the cut's other end is tried when that is shorter; with no room
+  along the cut, the nearest free spot on rings around the cut's end). Sections
+  never overlap or nest;
 - the drawn cut line (a dashed *presumed wall* named `xsection … -id <name>`)
   becomes **cSurvey's own plan marker** on the shot, where the line crossed it,
   at the line's angle, with its ticks starting at the walls;

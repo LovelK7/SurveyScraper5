@@ -66,6 +66,14 @@ WALL_REACH = 2.0
 STEP_PUSH = 0.5
 MAX_PUSH = 20.0
 CLEARANCE = 0.5
+# When the cut-line push finds no room (big sections, a crowded side passage:
+# cer-1p's xx4 landed on xx1, 2026-11-29), the sketch's centre is searched on
+# rings around the cut's end - RING_STEP m apart, RING_ANGLES directions each,
+# the outward direction of the cut tried first - out to RING_MAX m. Placed
+# sections count as solid boxes, so they never overlap or nest.
+RING_STEP = 1.0
+RING_ANGLES = 24
+RING_MAX = 200.0
 
 SIGNS_LAYER = "6"                 # cLayers.LayerTypeEnum.Signs
 CROSSSECTION_TYPE = "9"           # cIItem.cItemTypeEnum.CrossSection
@@ -222,6 +230,20 @@ def _inside(pt, box, slack):
             and box[1] - slack <= pt[1] <= box[3] + slack)
 
 
+def _misplaced(box, anchor):
+    """Left on the plan origin by the import: covers the origin, not its anchor."""
+    return (_inside((0.0, 0.0), box, ORIGIN_SLACK)
+            and (anchor is None or not _inside(anchor, box, ORIGIN_SLACK)))
+
+
+def _anchor_xy(sign_items, xs):
+    try:
+        pts = _points(sign_items[int(xs.get("crosssection"))])[1]
+    except (TypeError, ValueError, IndexError):
+        return None
+    return _xy(pts[0]) if pts else None
+
+
 def _seg_hits_box(a, b, box):
     """Does segment a-b touch the axis-aligned box (x0, y0, x1, y1)?"""
     x0, y0, x1, y1 = box
@@ -237,27 +259,47 @@ def _seg_hits_box(a, b, box):
     return False
 
 
-def _clear(box, obstacles):
-    grown = (box[0] - CLEARANCE, box[1] - CLEARANCE, box[2] + CLEARANCE, box[3] + CLEARANCE)
+def _grow(box, by):
+    return box[0] - by, box[1] - by, box[2] + by, box[3] + by
+
+
+def _boxes_meet(a, b):
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def _clear(box, obstacles, taken=()):
+    """No obstacle segment and no taken box within CLEARANCE of `box`."""
+    grown = _grow(box, CLEARANCE)
+    if any(_boxes_meet(grown, t) for t in taken):
+        return False
     return not any(_seg_hits_box(a, b, grown) for a, b in obstacles)
 
 
-def _place_origin(anchor, local, cut, obstacles):
+def _place_origin(anchor, local, cut, obstacles, taken=()):
     """Where the section's station goes -> ((x, y), clear?).
 
     `local` = the sketch's points in section coordinates; `cut` = the drawn
-    line's two ends, or None; `obstacles` = [(a, b)] segments to keep clear of.
-    Each end of the cut is tried (the anchor's end first); the sketch is pushed
-    outward from it until clear, and the end needing the shorter push wins."""
+    line's two ends, or None; `obstacles` = [(a, b)] segments to keep clear of;
+    `taken` = boxes of sections already in place.
+
+    1. Along the cut: each end is tried (the anchor's end first); the sketch is
+       pushed outward from it until clear, and the end needing the shorter push
+       wins. Without a cut line the anchor itself is tried.
+    2. Failing that, rings of growing radius around the cut's end (or the
+       anchor), the cut's outward direction first; the first clear spot wins.
+    3. Nothing clear within RING_MAX: the first spot of step 1, not clear."""
+    box0 = _bbox(local)
+    at = lambda o: (box0[0] + o[0], box0[1] + o[1], box0[2] + o[0], box0[3] + o[1])  # noqa: E731
     if cut is None:
-        return anchor, True
+        if _clear(at(anchor), obstacles, taken):
+            return anchor, True
+        return _ring(anchor, (0.0, -1.0), box0, at, obstacles, taken, anchor)
     p, q = cut
     if math.hypot(p[0] - anchor[0], p[1] - anchor[1]) > math.hypot(q[0] - anchor[0], q[1] - anchor[1]):
         p, q = q, p                                   # p: the end the anchor sits at
     L = math.hypot(p[0] - q[0], p[1] - q[1])
     if L < 1e-6:
         return anchor, True
-    w, h = _bbox(local)[2] - _bbox(local)[0], _bbox(local)[3] - _bbox(local)[1]
     first = None
     best = None                                       # (push, origin)
     for end, other in ((p, q), (q, p)):
@@ -271,18 +313,30 @@ def _place_origin(anchor, local, cut, obstacles):
                 first = o
             if best is not None and k * STEP_PUSH >= best[0]:
                 break
-            box = _bbox([(o[0] + x, o[1] + y) for x, y in local])
-            if _clear(box, obstacles):
+            if _clear(at(o), obstacles, taken):
                 best = (k * STEP_PUSH, o)
                 break
-    if best is None:
-        return first, False
-    return best[1], True
+    if best is not None:
+        return best[1], True
+    return _ring(p, ((p[0] - q[0]) / L, (p[1] - q[1]) / L), box0, at, obstacles, taken, first)
 
 
-def _box_edges(box):
-    c = [(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]
-    return list(zip(c, c[1:] + c[:1]))
+def _ring(centre, u, box0, at, obstacles, taken, fallback):
+    """Step 2 of _place_origin: the sketch's box centre on rings around `centre`."""
+    cx, cy = (box0[0] + box0[2]) / 2.0, (box0[1] + box0[3]) / 2.0
+    base = math.atan2(u[1], u[0])
+    # the first ring already keeps the box off `centre` itself
+    r = XS_GAP + max(box0[2] - box0[0], box0[3] - box0[1]) / 2.0
+    while r <= RING_MAX:
+        for k in range(RING_ANGLES):
+            # outward first, then alternately either side of it
+            turn = (k + 1) // 2 * (1 if k % 2 else -1) * 2.0 * math.pi / RING_ANGLES
+            a = base + turn
+            o = (centre[0] + r * math.cos(a) - cx, centre[1] + r * math.sin(a) - cy)
+            if _clear(at(o), obstacles, taken):
+                return o, True
+        r += RING_STEP
+    return fallback, False
 
 
 def _obstacles(root, D, design):
@@ -373,6 +427,16 @@ def fix(root):
         cuts = _cut_lines(D)
         joined = _joined_layers(D)
         obstacles = None                              # built on the first misplaced section
+        # boxes of the sketches that stay where they are (placed on an earlier
+        # run, or moved by hand): the sections placed now keep off them too
+        taken = []
+        for xs in xsecs.findall("crosssection"):
+            if xs.get("design") != code:
+                continue
+            pts = [_xy(p) for it in D.iter("item") if it.get("crosssection") == xs.get("id")
+                   for p in _points(it)[1]]
+            if pts and not _misplaced(_bbox(pts), _anchor_xy(sign_items, xs)):
+                taken.append(_bbox(pts))
         for xs in xsecs.findall("crosssection"):
             if xs.get("design") != code:
                 continue
@@ -401,12 +465,11 @@ def fix(root):
                     cut = (_xy(cpts[0]), _xy(cpts[-1]))
 
             if local:
-                box = _bbox(local)
-                if _inside((0.0, 0.0), box, ORIGIN_SLACK) and not _inside(anchor, box, ORIGIN_SLACK):
+                if _misplaced(_bbox(local), anchor):
                     if obstacles is None:
                         obstacles = _obstacles(root, D, design)
-                    (ox, oy), clear = _place_origin(anchor, local, cut, obstacles)
-                    obstacles.extend(_box_edges(_bbox([(ox + x, oy + y) for x, y in local])))
+                    (ox, oy), clear = _place_origin(anchor, local, cut, obstacles, taken)
+                    taken.append(_bbox([(ox + x, oy + y) for x, y in local]))
                     if not clear:
                         row["notes"].append("nema slobodnog mjesta uz rez – presjek pomakni rucno")
                     for it, (meta, pts) in parsed:
