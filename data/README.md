@@ -13,7 +13,8 @@ Delete the folder freely; a re-run restores it from open services.
 | `zupanije.gpkg` | županije polygons (`ZU_IME`) | DGU |
 | `rgi_named_places.gpkg` | RGI gazetteer, ~125k named-place points (offline fallback for the live WFS) | DGU RGI WFS `rgi.dgu.hr/geoserver/wfshr/wfs` |
 | `el_cov_index.gml` | INSPIRE EL-COV tile index | DGU geoportal ATOM |
-| `dem/RH_ELEV_<n>.tif` | elevation grid tiles (EPSG:3045), downloaded lazily per area of interest | DGU geoportal ATOM (`geoportal.dgu.hr/services/atom/`) |
+| `dem/RH_ELEV_<n>.tif` | elevation grid tiles (EPSG:3045): `fetch-data` fetches those under every SB cave (19 tiles, ~650 MB, 2026-12-01), others lazily | DGU geoportal ATOM (`geoportal.dgu.hr/services/atom/`) |
+| `otoci.gpkg` | island land masses: the union of `naselja.gpkg` exploded into pieces, named by the RGI `otok` points inside (79 islands) — the extent behind an automatic regional Lokalitet | derived by `fetch-data` from the two DGU layers above |
 | `temp/` | drop DGU RPJ shapefiles (`NA.shp`/`JLS.shp`/`ZU.shp` + sidecars) here for the shapefile conversion path | manual download |
 
 All vector layers are (re)projected to **HTRS96/TM, EPSG:3765** — SB-native,

@@ -244,7 +244,8 @@ cavedossier karta 1234 --force             # refresh an excerpt already collecte
 # ── Locality + elevation finders (part 2.1b — open DGU services) ────────
 cavedossier geo fetch-data                 # one-time: boundary GeoPackages + RGI gazetteer
 cavedossier geo fetch-data --no-inspire-au # skip the ~209 MB INSPIRE AU download path
-cavedossier geo fetch-data --no-dem        # skip the DMV tiles under every SB cave (~650 MB)
+cavedossier geo fetch-data --no-dem        # skip the DMV tiles under every SB cave (~650 MB);
+                                           #   fetch-data also builds otoci.gpkg (islands, ~1 min once)
 cavedossier geo map 1234                   # the 4G locality map's data: toponyms by scale
                                            #   tier + DMV hillshade -> runs/geo/SB_1234/
 cavedossier geo map 1234 --force --json    # rebuild even if current; print the JSON

@@ -2441,6 +2441,55 @@ endpoint, chips, hint). The chips come from `GET geo-status`, which checks
 files only and uses `find_spec` for the `[geo]` extra, in stdlib like the rest
 of the server.
 
+**The map page (T5–T8, same day).**
+
+- **Leaflet 1.9.4 is vendored** into `gui/static/vendor/leaflet/` (BSD-2,
+  LICENSE beside it). This amends the 2026-09-24 rule "stdlib server, plain JS,
+  no build step" with its first third-party front-end file. There is still no
+  build step and no CDN, so the page works offline.
+- **The server stays stdlib.** It reads the cached `map.json` and
+  `hillshade.png` and runs `geo map --json` as a subprocess when the data must
+  be made or checked. The prod install is editable (`pip install -e`), so the
+  vendored files are used in place.
+- **One map node per cave survives `render()`.** A detached Leaflet map fitted
+  to a 0 × 0 box opens on the whole world, so the view is fitted once the node
+  is in the page.
+- **The hillshade window is ±6 km at 10 m/px.** ±4 km ended inside the view on
+  a wide screen.
+- **The choice reaches the OSZ** as source `operator`. An old OSZ's extra
+  Lokalitet tokens are no longer merged back in, since the operator may have
+  unticked them. A choice saved after the OSZ makes *Pripremi OSZ* stale.
+
+**Regional names (T11).**
+
+- **Islands come from the DGU naselja polygons.** They follow the coastline:
+  the union, exploded, gives Krk at 406.7 km² (the real island is about 405).
+  80 of RGI's 82 `otok` points fall in their own piece, and none falls on the
+  mainland. This is `otoci.gpkg`, 79 islands, built in about 45 s.
+- **D8 changes no OSZ today.** 28 SB caves are on islands (Krk 24, Cres 4), and
+  all 28 already have the island in their SB Lokalitet.
+- **SB neighbours:** SB 1220 gets Risnjak 2/17 and Snježnik 2/17.
+- **(b) protected areas is not built yet.** The candidate source is
+  `services.bioportal.hr/wfs`, layer `dzzpnpis:zasticeno_podrucje_poligoni`:
+  331 polygons in EPSG:3765, marked "Javno dostupno", with `kategorija_zastite`
+  and `naziv_akt`. It is waiting for the user's OK.
+
+**Sweep fixes to the finder's exclusion rules (T9).** 17 caves ran with no
+failures, and every one got its hillshade (4.7–7.2 s each).
+
+- **Generic TK25 labels are not names.** RGI has 831 points named "Jama", 306
+  "Spilja" and 74 "Škola" typed `ostalo`. SB 399's pick was a "Jama" 8 m from
+  its own entrance.
+- **Settlement parts:** "dio gradskog naselja" slipped past the keyword
+  `naselje`, which is now `naselj`. Plain `selo` and the admin types count as
+  settlements too.
+- **Buildings and infrastructure:** 106 of the 269 RGI types. They were checked
+  against the whole list, and no natural type is hit; the stem is `skola`, not
+  `skol`, which would also have excluded the islets `otočić, školj…`.
+- **Impact on OSZs: none today.** Only 1 of 1,475 SB caves has an empty
+  Lokalitet, and its pick is unchanged. The map's real job is reviewing and
+  correcting what SB says.
+
 Found on the way: `provision._copy_from_crospeleo` called `.is_dir()` on
 `None` in prod, where there is no sibling repo. That would have crashed
 `fetch-data` on an operator's machine. Fixed.

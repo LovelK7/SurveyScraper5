@@ -12,6 +12,47 @@ numbers through the mapping in
 
 ---
 
+### 2026-12-01 (continued) — 4G locality map: T5–T9, T11 a/c/d (agent) ✅
+
+- **Did:**
+  - **T5:** Leaflet 1.9.4 vendored in `gui/static/vendor/leaflet/`. Server `geo-map` (cached / build via
+    `geo map --json`), `geo-hillshade` (token in the query) and `geo-lokalitet`.
+  - **T6:** `static/geomap.js`: TK25 WMS plus *Bez podloge*, the hillshade overlay with an opacity
+    slider, rings, the naselje outline, names by tier with distance and direction, chosen names with
+    leader lines, the list ↔ map hover, click-to-toggle, D3 ordering, save and reset, and an offline
+    fallback.
+  - **T7:** `geo/locality_choice.py`.
+  - **T8:** prefill source `operator` (no old-OSZ re-merge, a dopune correction row), the work-graph
+    stale rule, and `geo locate` showing the choice.
+  - **T11:** `geo/regional.py`: `otoci.gpkg` built by fetch-data, SB neighbours within 3 km, the
+    nearest regional points within 30 km. D8 (the island) is in the finder.
+  - **T9:** a 17-cave sweep, which led to new exclusion rules.
+- **Result:**
+  - Map checked in the real dashboard: SB 1220 (Risnjak, ticking reorders by distance) and SB 266
+    (Krk, island outline, ★ Krk).
+  - The sweep had no failures, a hillshade everywhere and 4.7–7.2 s per cave.
+  - D8 and the new exclusion rules change no OSZ today. 28 island caves already name their island in
+    SB, and only 1 of 1,475 SB caves has an empty Lokalitet.
+  - 1128 tests green, doctor 0 fail.
+  - Not run against a live leaf: *Spremi izbor* writes into the Drive, so saving was tested on the
+    suite's fake Drive only.
+- **Learned:**
+  - RGI is full of generic TK25 labels ("Jama" ×831, "Spilja" ×306, "Škola" ×74, all typed `ostalo`).
+    SB 399's automatic pick was a "Jama" 8 m from its own entrance.
+  - The finder's keyword `naselje` missed "dio gradskog naselja".
+  - DGU naselja polygons follow the coastline, so their union gives islands directly (Krk 406.7 km²).
+  - A Leaflet map fitted while detached opens on the whole world.
+  - `gdf or None` raises on a GeoDataFrame. The RGI client's offline cache had this latent bug.
+  - `geo map` from cache costs ~6 s, mostly reading SB from the Drive (3.1 s), so the page shows the
+    cached map at once and checks it in the background.
+  - Bioportal's WFS has a protected-areas layer, and also a speleological cadastre
+    (`katastar_speleoskih_rh`).
+- **Next:**
+  - The user's OK on the Bioportal protected-areas source, then T11(b).
+  - The user looks at 3 caves in the dashboard.
+  - `/publish`. `podaci/geo` now carries ~650 MB of DMV plus `otoci.gpkg`.
+  - Backlog: an edge arrow for far regional names, a hand-typed name, label decluttering.
+
 ### 2026-12-01 — 4G locality map: plan, then T1–T4 (agent) ✅
 
 - **Did:** The user asked for a map in the 4G tab. Plan written as

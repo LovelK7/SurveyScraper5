@@ -1,8 +1,9 @@
 # Task brief: 4G locality map – entrance, RGI toponyms and DMV hillshade on a web map
 
 - **ID:** 0001-locality-map
-- **Status:** `validation` (plan 2026-12-01; D1–D9 settled the same day; **T1–T4 built and tested
-  2026-12-01** – next: T11 ∥ T5, then T6)
+- **Status:** `validation` (plan 2026-12-01; D1–D9 settled the same day; **T1–T9 and T11 a/c/d built
+  the same day**. Open: T11 b, waiting for the user's OK on the Bioportal source; the user's look at 3
+  caves in the dashboard; `/publish`)
 - **Owner:** both
 - **Opened:** 2026-12-01 · **Closed:** —
 - **Read first:** [CLAUDE.md](../../../../CLAUDE.md), [4G README](../../README.md),
@@ -385,6 +386,25 @@ Order and parallelism: **T1 ∥ T2 ∥ T3 ∥ T4** → **T11 ∥ T5** → **T6 �
   green chips, and opening by itself with `✗ RGI toponimi` when the gpkg was moved aside).
 - Tests: `stages/4G-geo/tests/test_geo_mapdata.py`, plus additions to `test_geo_elevation.py` and
   `test_gui.py`. The full suite is 1117 passed.
+
+**Done 2026-12-01 (continued): T5–T9, T11 a/c/d.** As built:
+- **T5:** Leaflet 1.9.4 in `gui/static/vendor/leaflet/`. Server endpoints `geo-map` (GET cached,
+  POST build), `geo-hillshade` and `geo-lokalitet`. The bundle check passed: `build_bundle` contains
+  Leaflet, and prod installs with `pip install -e`, so the package-data globs are not what ships.
+- **T6:** `static/geomap.js` as in §5.3, checked in the real dashboard on SB 1220 and SB 266 (Krk).
+  Only TK25 and *Bez podloge* are offered (D5). The hillshade window was widened to ±6 km at 10 m/px.
+- **T7:** `geo/locality_choice.py`, a tolerant reader/writer.
+- **T8:** prefill source `operator`, no old-OSZ re-merge, a dopune correction row, the work-graph
+  stale rule, and `geo locate` printing the choice.
+- **T11:** `geo/regional.py` covers (a) the island land masses as `otoci.gpkg`, not `kopno.gpkg`, with
+  79 islands; (c) SB neighbours; and (d) the nearest regional points. D8 is in the finder.
+  **(b) is waiting for the user:** `services.bioportal.hr/wfs`, `dzzpnpis:zasticeno_podrucje_poligoni`,
+  331 polygons, EPSG:3765, "Javno dostupno".
+- **T9:** 17 caves, no failures. It found bad automatic picks (generic TK25 labels "Jama"/"Škola",
+  "dio gradskog naselja", buildings), and the exclusion rules were extended. Impact on OSZs today:
+  none, because only 1 of 1,475 SB caves has an empty Lokalitet.
+- Not built (backlog): an edge-of-map arrow for far regional names; adding a name typed by hand;
+  label decluttering where names collide (Cajtige / Cajtnik on SB 1220).
 T1–T5, T7 and T10 are mechanical and can be delegated to cheaper sessions. T2's tuning, T6, T9 and
 T11's source check need judgement. Each task ends with `python -m pytest` green on the touched stage's tests.
 
@@ -485,6 +505,7 @@ hillshade, exporting the map as a PNG for the dossier, picking Najbliže mjesto 
 
 ## 9. Outputs (fill in on close)
 
-- **Code (so far):** `geo/mapdata.py`, `geo/scale_tiers.py`, `geo/hillshade.py`, `gui/geo_status.py`;
-  `geo map`, `geo fetch-data --no-dem`
+- **Code (so far):** `geo/mapdata.py`, `geo/scale_tiers.py`, `geo/hillshade.py`, `geo/regional.py`,
+  `geo/locality_choice.py`, `gui/geo_status.py`, `gui/static/geomap.js` (+ vendored Leaflet);
+  `geo map`, `geo fetch-data --no-dem`; 4O prefill reads the choice
 - **Decisions:** —
