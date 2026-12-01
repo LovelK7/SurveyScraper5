@@ -63,6 +63,7 @@ def _csx(cut=CUT, segment=SEG, walls_extra="", sketch=None, marker=""):
 def _sketch_points(root):
     return [(float(p["x"]), float(p["y"]))
             for it in root.iter("item") if it.get("crosssection") == XID
+            and not (it.get("name") or "").startswith(xs.STYLE_NAME)
             for p in wo.parse_points(it.find("points").get("data"))[1]]
 
 
@@ -220,3 +221,27 @@ def test_two_sections_cut_at_the_same_place_end_up_apart():
     boxes = [xs._bbox([(float(p["x"]), float(p["y"])) for it in root.iter("item") if it.get("crosssection") == x
                        for p in wo.parse_points(it.find("points").get("data"))[1]]) for x in (XID, XID2)]
     assert not xs._boxes_meet(*boxes)
+
+
+def test_the_section_sign_gets_a_small_red_cross_and_its_shot_name():
+    # user, 2026-12-01: cSurvey's black 4 m cross at the station -> a 1 m cross
+    # in the centerline's red, the shot's name beside it, the section name larger
+    root = _csx()
+    rows = xs.fix(root)
+    assert rows[0]["styled"]
+    anchor_item, (ax, ay), _b = _anchor(root)
+    assert anchor_item.get("crosswidth") == "0.00" and anchor_item.get("crossheight") == "0.00"
+    assert anchor_item.get("textsize") == xs.SECTION_TEXTSIZE
+    tag = xs.STYLE_NAME + XID
+    (cross,) = [i for i in root.iter("item") if i.get("name") == tag and i.get("type") == "1"]
+    assert cross.find("pen").get("color") == xs.CROSS_COLOR and cross.get("crosssection") == XID
+    _m, pts = wo.parse_points(cross.find("points").get("data"))
+    xs_ = sorted(float(p["x"]) for p in pts)
+    assert xs_[0] == ax - xs.CROSS_ARM and xs_[-1] == ax + xs.CROSS_ARM
+    assert all(p["bind"] == XID for p in pts)              # moves with the section's sketch
+    (label,) = [i for i in root.iter("item") if i.get("name") == tag and i.get("type") == "8"]
+    assert label.get("text") == "A–B" and label.find("font").get("color") == xs.CROSS_COLOR
+    (m,) = _markers(root)
+    assert m.get("textsizeenabled") == "1" and m.get("textsize") == xs.SECTION_TEXTSIZE
+    before = ET.tostring(root)
+    assert not xs.fix(root)[0]["styled"] and ET.tostring(root) == before   # once only

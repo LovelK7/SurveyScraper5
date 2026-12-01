@@ -75,6 +75,19 @@ RING_STEP = 1.0
 RING_ANGLES = 24
 RING_MAX = 200.0
 
+# The section's own sign (user, 2026-12-01). cSurvey draws a 4 x 4 m cross at
+# the section's station - where the survey line pierces the section plane -
+# with a hard-coded black pen (cPaintObjects.vb:47, ProfileCrossPen). It is
+# switched off (crosswidth/crossheight 0) and redrawn as a small cross in the
+# centerline's red, with the shot's name beside it, both bound to the section
+# like its sketch so they move with it. The name is drawn larger, on the
+# sketch (`textsize`) and on the plan marker (`textsizeenabled` + `textsize`).
+CROSS_ARM = 0.5                   # m; half of each red arm
+CROSS_COLOR = "-65536"            # ARGB red, as the centerline (tdx-mapping PlotPenColor)
+SHOT_LABEL_OFFSET = (0.9, 0.7)    # m, east and south of the station
+SECTION_TEXTSIZE = "4"            # cIItemText.SizeEnum.Large (2x)
+STYLE_NAME = "presjek:"           # name prefix of the items this step adds
+
 SIGNS_LAYER = "6"                 # cLayers.LayerTypeEnum.Signs
 CROSSSECTION_TYPE = "9"           # cIItem.cItemTypeEnum.CrossSection
 MARKER_TYPE = "29"                # cIItem.cItemTypeEnum.CrossSectionMarker
@@ -393,6 +406,80 @@ def _marker(root, D, anchor_item, cut, stations):
                 shot="%s–%s" % (seg.get("from"), seg.get("to"))), None
 
 
+def _sketch_items(D, xid):
+    """The section's own drawing - not the cross and label `_style` adds."""
+    return [it for it in D.iter("item") if it.get("crosssection") == xid
+            and not (it.get("name") or "").startswith(STYLE_NAME)]
+
+
+def _shot_name(root, anchor_item):
+    seg_id = anchor_item.get("segment")
+    seg = next((x for x in root.iter("segment") if x.get("id") == seg_id), None) if seg_id else None
+    if seg is None or not seg.get("from") or not seg.get("to"):
+        return None
+    return "%s–%s" % (seg.get("from"), seg.get("to"))
+
+
+def _append(holder, el):
+    kids = holder.findall("item")
+    el.tail = kids[-1].tail if kids else "\n"
+    holder.append(el)
+
+
+def _style(root, D, xs_el, anchor_item, signs):
+    """The red cross and the shot's name at the section's station, the name
+    larger. Once per section (the added items carry STYLE_NAME). -> done?"""
+    xid = xs_el.get("id")
+    tag = STYLE_NAME + xid
+    if any(it.get("name") == tag for it in D.iter("item")):
+        return False
+    _m, a_pts = _points(anchor_item)
+    if not a_pts:
+        return False
+    x, y = _xy(a_pts[0])
+    anchor_item.set("crosswidth", "0.00")
+    anchor_item.set("crossheight", "0.00")
+    if anchor_item.get("textsize") is None:
+        anchor_item.set("textsize", SECTION_TEXTSIZE)
+    sketch = next(iter(_sketch_items(D, xid)), None)
+    holder = None
+    for layer in _layers(D):
+        if sketch is not None and sketch in list(_layer_items(layer)):
+            holder = _layer_items(layer)
+    if holder is None:
+        holder = signs
+    common = {"cave": anchor_item.get("cave") or "", "branch": anchor_item.get("branch") or "",
+              "crosssection": xid, "binddesigntype": "1", "name": tag}
+    bind = "S" + xid
+    cross = holder.makeelement("item", dict(common, layer=sketch.get("layer") if sketch is not None else SIGNS_LAYER,
+                                            type="1", category="3", linetype="0", clippingtype="1"))
+    pen = cross.makeelement("pen", {"type": "99", "name": tag, "color": CROSS_COLOR, "style": "0",
+                                    "width": "0.00", "decorationstyle": "0",
+                                    "decorationspacepercentage": "100.0",
+                                    "decorationalignment": "0", "decorationscale": "1.00"})
+    pen.append(pen.makeelement("clipart", {"data": ""}))
+    cross.append(pen)
+    a = CROSS_ARM
+    data = "%s %s B%s %s %s %s %s %s B%s %s %s %s " % (
+        _fmt(x - a), _fmt(y), bind, _fmt(x + a), _fmt(y), bind,
+        _fmt(x), _fmt(y - a), bind, _fmt(x), _fmt(y + a), bind)
+    cross.append(cross.makeelement("points", {"data": data}))
+    _append(holder, cross)
+    shot = _shot_name(root, anchor_item)
+    if shot:
+        # Large, like the red station numbers (the default printed half their size)
+        label = signs.makeelement("item", dict(common, layer=SIGNS_LAYER, type="8", category="81",
+                                               text=shot, textsize=SECTION_TEXTSIZE))
+        label.append(label.makeelement("brush", {"type": "7"}))
+        label.append(label.makeelement("points", {"data": "%s %s %s " % (
+            _fmt(x + SHOT_LABEL_OFFSET[0]), _fmt(y + SHOT_LABEL_OFFSET[1]), bind)}))
+        # TrigPoint's font (cItemFonts.vb:40: default face and size, bold) in red
+        label.append(label.makeelement("font", {"type": "99", "name": tag, "color": CROSS_COLOR,
+                                                "fontname": "", "fontsize": "0.00", "fontbold": "1"}))
+        _append(signs, label)
+    return True
+
+
 def _add_marker(signs, anchor_item, m):
     el = signs.makeelement("item", {
         "layer": anchor_item.get("layer") or SIGNS_LAYER,
@@ -401,6 +488,7 @@ def _add_marker(signs, anchor_item, m):
         "type": MARKER_TYPE, "category": MARKER_CATEGORY,
         "textshow": "1", "plandeltaenabled": "1",
         "plandelta": _fmt(m["delta"]),
+        "textsizeenabled": "1", "textsize": SECTION_TEXTSIZE,
         "left": _fmt(m["left"]), "right": _fmt(m["right"]),
     })
     pts = el.makeelement("points", {"data": "%s %s " % (_fmt(m["center"][0]), _fmt(m["center"][1]))})
@@ -433,8 +521,7 @@ def fix(root):
         for xs in xsecs.findall("crosssection"):
             if xs.get("design") != code:
                 continue
-            pts = [_xy(p) for it in D.iter("item") if it.get("crosssection") == xs.get("id")
-                   for p in _points(it)[1]]
+            pts = [_xy(p) for it in _sketch_items(D, xs.get("id")) for p in _points(it)[1]]
             if pts and not _misplaced(_bbox(pts), _anchor_xy(sign_items, xs)):
                 taken.append(_bbox(pts))
         for xs in xsecs.findall("crosssection"):
@@ -447,14 +534,14 @@ def fix(root):
             if anchor_item.get("type") != CROSSSECTION_TYPE:
                 continue
             name = anchor_item.get("name") or anchor_item.get("text") or "?"
-            row = dict(design=design, name=name, moved=False, marker=None, notes=[])
+            row = dict(design=design, name=name, moved=False, marker=None, styled=False, notes=[])
             rows.append(row)
             a_meta, a_pts = _points(anchor_item)
             if not a_pts:
                 row["notes"].append("presjek bez polozaja")
                 continue
             anchor = _xy(a_pts[0])
-            sketch = [it for it in D.iter("item") if it.get("crosssection") == xs.get("id")]
+            sketch = _sketch_items(D, xs.get("id"))
             parsed = [(it, _points(it)) for it in sketch]
             local = [_xy(p) for _it, (_m, pts) in parsed for p in pts]
             cut_entry = cuts.get(name)
@@ -480,6 +567,8 @@ def fix(root):
                     anchor_item.find("points").set("data", wall_orient.serialize_points(a_meta, a_pts[:1]))
                     row["moved"] = True
 
+            if row["moved"] or not (local and _misplaced(_bbox(local), anchor)):
+                row["styled"] = _style(root, D, xs, anchor_item, signs)
             if design != "plan" or cut is None:
                 continue
             if xs.get("planmarker") is not None:      # a re-run: the marker is there
@@ -509,6 +598,9 @@ def describe(rows):
         out.append("presjeci premjesteni uz liniju reza: %s" % ", ".join(moved))
     if marked:
         out.append("oznaka presjeka u tlocrtu: %s" % ", ".join(marked))
+    styled = [r["name"] for r in rows if r.get("styled")]
+    if styled:
+        out.append("presjeci: crveni kriz i ime vlaka uz stanicu presjeka: %s" % ", ".join(styled))
     for r in rows:
         for note in r["notes"]:
             out.append("presjek %s: %s" % (r["name"], note))

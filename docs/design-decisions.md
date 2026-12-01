@@ -2293,6 +2293,22 @@ Validated 2026-11-29 with real cSurvey, headless:
   the from→to bearing − 90 side for every shot, and no swap is needed.
 - KORAK 3a and 3b ran on the result. 11 synthetic tests in
   `tests/test_xsections.py`.
+- **The section's own sign (user, 2026-12-01).** The cross cSurvey draws on a
+  section is no shot. It marks the section's station: the point where the
+  survey line passes through the section plane, seen end-on
+  (`cItemCrossSection` `oBasePoint`). It is 4 × 4 m by default, and its pen is
+  hard-coded black (`cPaintObjects.vb:47`), so a file cannot colour it.
+  KORAK 2 therefore sets `crosswidth`/`crossheight` to 0 and draws its own:
+  - a 1 m cross in the centerline's red (`-65536`), as a line with an inline
+    custom pen;
+  - the shot's name (`6–7`), in red bold at `textsize` Large, so it is as
+    large as the station numbers.
+
+  Both are bound to the section like its sketch, so they move with it, and
+  they are named `presjek:<id>` so a re-run adds nothing. The section name
+  is Large too: `textsize` on the sign, and `textsizeenabled` + `textsize` on
+  the plan marker. Checked on `cer-1p`: cSurvey loads, recalculates and
+  re-saves all ten items unchanged, and prints them.
 
 ## 3N cSurvey start-up: NGen, from the dashboard (2026-12-01)
 

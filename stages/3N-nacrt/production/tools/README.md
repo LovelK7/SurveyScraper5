@@ -170,6 +170,9 @@ coordinates and a GUI open never warps it onto the sign. KORAK 2
 - the drawn cut line (a dashed *presumed wall* named `xsection … -id <name>`)
   becomes **cSurvey's own plan marker** on the shot, where the line crossed it,
   at the line's angle, with its ticks starting at the walls;
+- on the section drawing, cSurvey's black 4 m cross at the section's station
+  becomes a 1 m red cross with the shot's name beside it (`6–7`), and the
+  section's name is drawn larger there and on the plan marker;
 - re-running is safe: a placed or hand-moved drawing and an existing marker are
   left alone. `wall_orient.py` never merges a section's strokes into the cave
   border.
