@@ -66,6 +66,7 @@ keeps the chronology.
 - [6P fills Z, Zagađenost and Ledenica from the OSZ (2026-10-23)](#6p-fills-z-zagađenost-and-ledenica-from-the-osz-2026-10-23)
 - [Gost: 3N for a survey that is not in SB (2026-11-25)](#gost-3n-for-a-survey-that-is-not-in-sb-2026-11-25)
 - [3N cross-sections: beside the cut, with cSurvey's own marker (2026-11-29)](#3n-cross-sections-beside-the-cut-with-csurveys-own-marker-2026-11-29)
+- [3N cSurvey start-up: NGen, from the dashboard (2026-12-01)](#3n-csurvey-start-up-ngen-from-the-dashboard-2026-12-01)
 
 ---
 
@@ -1639,6 +1640,14 @@ light and dark: three sheets (1:100 vertical, 1:100/1:200 and 1:200/1:100
 side by side) match the console menu, and clicking sheet 3 put
 `--layout 3` into the command.
 
+**One scale for both designs is always on offer** (user, 2026-12-01). On
+`cer-1p` the menu held only 1:400/1:500 and 1:500/1:400. The chooser drops a
+candidate that another one beats on one scale without losing on the other
+(`_dominated`), and that removed 1:500 for both. When neither the proposal nor
+the alternatives have equal scales, the best equal-scale layout now comes
+right after the proposal. If the menu is full it takes the last alternative's
+place. The proposal itself is unchanged.
+
 ## 4O OSZ provjera: the obligatory fields, before 3N (2026-10-04)
 
 **Problem (user).** 3N KORAK 3c warned that *Nacrt uredio* was missing — it
@@ -2241,8 +2250,14 @@ branch was the way to do it. Settled:
   another placed section, it is pushed further (0.5 m steps, up to 20 m), and
   the cut's other end is tried too. The shorter push wins. `xx5` needed this:
   past its west end it lay on the side passage at station 13, and it now lies
-  east of the passage. If no clear spot is found, the drawing still moves and
-  KORAK 2 says to place it by hand.
+  east of the passage. If neither end has room within 20 m, the drawing's
+  centre is searched on rings around the cut's end (1 m apart, 24 directions,
+  the cut's outward direction first, out to 200 m), and the first clear spot
+  wins. Placed sections, and drawings already in place (an earlier run or
+  moved by hand), count as solid boxes, so a section can neither overlap nor
+  sit inside another. Added 2026-11-29 after `cer-1p.csx`: five sections about
+  20 m tall, and `xx4` had fallen back onto `xx1`. If even the rings find
+  nothing, the drawing still moves and KORAK 2 says to place it by hand.
 - **Cut line: cSurvey's native plan marker** (user's choice over "keep the
   drawn line, restyled" and "leave it"). The drawn line imported as a dashed
   presumed wall called `xsection … -id <name>`. It is replaced by a
@@ -2278,3 +2293,28 @@ Validated 2026-11-29 with real cSurvey, headless:
   the from→to bearing − 90 side for every shot, and no swap is needed.
 - KORAK 3a and 3b ran on the result. 11 synthetic tests in
   `tests/test_xsections.py`.
+
+## 3N cSurvey start-up: NGen, from the dashboard (2026-12-01)
+
+Every step that opens cSurvey waited about 20 s. The user asked for the
+existing window to be reused instead.
+
+- **Reusing a running cSurvey is impossible.** cSurvey is not single-instance
+  (`IsSingleInstance = false`) and has no IPC. A `.csx` dropped on its map
+  becomes an attachment, not an open. Faking keystrokes into it would break on
+  unsaved changes, dialogs and focus.
+- **The time is .NET JIT, so the fix is NGen.** Measured on the dev laptop:
+  about 20 s to the window with or without a survey, and 17.8 s of CPU in
+  18 s, with no network. After `ngen install cSurveyPC.exe` it took about
+  10 s, with all 44 assemblies loading as native images. The rest is
+  cSurvey's own start-up.
+- **One optional button, not part of the automatic first-run setup.** It is
+  dashboard 3N › *cSurvey na ovom računalu* › *Ubrzaj pokretanje cSurveya*
+  (`csurvey_ngen.py install`). NGen needs admin rights. The tool asks through
+  UAC (`ShellExecuteEx runas` of `cmd /c ngen … > log`), waits, and prints the
+  log. ngen's "Failed to load dependency" lines are only counted. A UAC
+  refusal is a message, not a crash.
+- **Staleness:** a stamp of the compiled `cSurveyPC.exe` (size and mtime) sits
+  beside it. `check`, which needs no admin, says not done, done, or stale
+  (cSurvey replaced since). A stale image only costs speed: .NET rejects it
+  and compiles on the fly.

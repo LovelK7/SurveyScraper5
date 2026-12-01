@@ -253,6 +253,14 @@ ACTIONS: tuple[Action, ...] = (
            "csurvey_local.py", ("install",),
            writes="kopira cSurvey na ovo računalo i stavlja prečac na radnu površinu",
            group="cSurvey na ovom računalu"),
+    Action("3n-k0-ngen", "3N", "Ubrzaj pokretanje cSurveya",
+           "Jednom po računalu: Windows unaprijed prevede cSurvey (NGen), pa se "
+           "otvara oko dvostruko brže (≈20 s → ≈10 s). Traži administratorska "
+           "prava (Windows pita) i traje nekoliko minuta. Ponovi nakon "
+           "„Kopiraj cSurvey na ovo računalo” kad je cSurvey na Driveu zamijenjen.",
+           "csurvey_ngen.py", ("install",),
+           writes="prevodi cSurvey u Windowsovu predmemoriju (administratorska prava)",
+           group="cSurvey na ovom računalu"),
     # ── 4G — geo ─────────────────────────────────────────────────────
     Action("geo-locate", "4G", "Lokalitet iz koordinata",
            "Županija, grad/općina, najbliže mjesto i lokalitet iz X/Y reda, "
