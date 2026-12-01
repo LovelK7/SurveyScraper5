@@ -1,8 +1,9 @@
 # Task brief: magnetic declination correction (Nm → Ng) for a survey
 
 - **ID:** 0008-magnetic-declination
-- **Status:** `proposal` – T1 spike run 2026-12-01 ([§6a](#6a-t1-results-2026-12-01)); waiting on the
-  user's overlay sign-off and the GUI open/save check before T2
+- **Status:** `validation` – T1 accepted by the user 2026-12-01 (overlay right; GUI F9 + save kept
+  the attributes); T2–T9 built the same day ([§9](#9-build-record-2026-12-01)). Open: the first real
+  cave ticked on the dashboard and run to 3c on the Drive (the user's opt-in), then `/publish`
 - **Owner:** both
 - **Opened:** 2026-11-29 · **Closed:** —
 - **Read first:** [CLAUDE.md](../../../../CLAUDE.md), [3N README](../../README.md),
@@ -23,6 +24,7 @@
    - [6a. T1 results (2026-12-01)](#6a-t1-results-2026-12-01)
 7. [Tasks T1…T9](#7-tasks-t1t9)
 8. [Definition of done](#8-definition-of-done)
+9. [Build record (2026-12-01)](#9-build-record-2026-12-01)
 
 ---
 
@@ -277,3 +279,20 @@ Reference caves 651/764/1320 if they have intake `.csx`.
 - 4S Illustrator route: put the declination and the north type into the sastavnica, or a note.
 - `inspect_survey.py`: report session date, declination and nordcorrectionmode.
 - WMM2030 lands in Dec 2029: bump pygeomag, extend the D4 upper bound.
+
+## 9. Build record (2026-12-01)
+
+| Task | Done | Where |
+|---|---|---|
+| T1 | accepted; risk 3 confirmed by the user's GUI save (`gn_warp.csx` 20:11, mode 1 + 5.00 kept) | §6a, `runs/2026-11-29-spike/RUNLOG.md` |
+| T2 | `compute` (WMM2010/2015v2/2020/2025 by date), own HTRS96/TM inverse (< 1 mm vs pyproj), `parse_date` (TopoDroid, cSurvey, `18.6.2025.`), D4 bounds; NOAA: 3 points ≤ 0.054° (IGRF before 2025, NOAA serves only the current WMM) | `production/tools/declination.py`, `noaa_check.py` |
+| T3 | `show [--json]` / `apply` / `off` on `.csx`/`.csz`, refusals, sign angles ±D (C8), tolerant `deklinacija-objekt.json` | `declination.py`, `tests/test_declination.py` |
+| T4 | the `.ps1` warping fix (§6a finding 0); `apply_step` last in KORAK 2, `--no-declination`, fail-soft (F9 note) | `csurvey_headless.ps1`, `fix_imported_linetypes.py` |
+| T5 | `Nm <year>` / `Nm 2024–2025` / `Ng` via `hnv="1"` + `text`; an existing arrow relabelled; the two-check guard (C9) | `nacrt_finish.py`, printed PDFs checked |
+| T6 | 3N › Deklinacija page (tick, date, manual value, coords, computed values, every file's north, Primijeni / Vrati), actions `3n-dekl-apply/off/show`, workflow staleness (C6), help | `gui/declination.py`, `static/declination.js`, `workflow.py`, `catalog.py`; SB X/Y joined `sb_index` |
+| T7 | the same panel on /gost (KORAK 2 › Deklinacija…), coords = typed X Y, hidden steps `dekl-apply/off` | `gui/gost.py`, `static/gost.js` |
+| T8 | 9 live intake caves: all correctable, NOAA Δ ≤ 0.005°; spread over 1,475 SB coordinates 4.44–5.15° (2025-06-01), default point worst error 0.47°. Local end-to-end on SB 1465 (KORAK 2 → 3a → 3b): `Ng`, lengths/depth unchanged. Reference caves 651/764/1320 have no intake survey | `sweep.py` |
+| T9 | READMEs, commands, decision record, STATUS, backlog; `pygeomag` = pip extra `[nacrt]`, in the bootstrap; `declination.py` in the bundle's tool list | — |
+
+Not done on purpose: a real cave on the Drive ticked and run to 3c. That is the operator's opt-in (D3)
+and changes their working file, so it waits for the user.

@@ -34,7 +34,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from cave_dossier.core.paths import repo_root, workspace, workspace_root
-from cave_dossier.gui import catalog, gost, layouts, mapping, media
+from cave_dossier.gui import catalog, declination, gost, layouts, mapping, media
 from cave_dossier.gui.jobs import JobManager, SequenceStep, cli_argv, script_argv
 from cave_dossier.gui.state import Workspace, csurvey_exe, tools_dir
 
@@ -208,6 +208,23 @@ class App:
             raise ApiError(str(exc)) from exc
         except OSError as exc:
             raise ApiError(f"Mapiranje: {exc}") from exc
+
+    # ── 3N Deklinacija (project 0008) ───────────────────────────────
+    def declination_api(self, verb: str, broj: int, body: dict | None = None) -> dict:
+        """GET declination/<broj> · POST declination/<broj> {enabled, date,
+        manual_value} (gui/declination.py)."""
+        tools = tools_dir()
+        if tools is None:
+            raise ApiError("3N alati nisu pronađeni (nema stages/3N-nacrt/production/"
+                           "tools, a CSX_TOOLS nije postavljen).")
+        try:
+            if verb == "GET":
+                return declination.view(self.ws, broj, tools)
+            return declination.save(self.ws, broj, tools, body or {})
+        except declination.DeclinationError as exc:
+            raise ApiError(str(exc)) from exc
+        except OSError as exc:
+            raise ApiError(f"Deklinacija: {exc}") from exc
 
     # ── 3N KORAK 3a layout menu ─────────────────────────────────────
     def layouts(self, query: dict) -> dict:
@@ -664,6 +681,13 @@ def make_handler(app: App):
                     return app.geo_map(_int(query.get("broj")))
                 if head == "mapping-catalog" or (head in ("mapping", "mapping-theme") and len(parts) == 2):
                     return app.mapping_api("GET", parts)
+                if head == "declination" and len(parts) == 2:
+                    return app.declination_api("GET", _int(parts[1]))
+                if head == "gost-declination":
+                    try:
+                        return gost.declination_api(query.get("id", ""))
+                    except gost.GostApiError as exc:
+                        raise ApiError(str(exc)) from exc
                 if head == "societies":
                     from cave_dossier.core import societies
                     return societies.registry().to_json()
@@ -723,6 +747,13 @@ def make_handler(app: App):
                         raise ApiError(str(exc)) from exc
                 if head == "mapping" and len(parts) in (2, 3):
                     return app.mapping_api("POST", parts, body)
+                if head == "declination" and len(parts) == 2:
+                    return app.declination_api("POST", _int(parts[1]), body)
+                if head == "gost-declination":
+                    try:
+                        return gost.declination_api(query.get("id", ""), body)
+                    except gost.GostApiError as exc:
+                        raise ApiError(str(exc)) from exc
                 if head == "geo-map":
                     return app.geo_map_build(body)
                 if head == "geo-lokalitet":

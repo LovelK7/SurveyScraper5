@@ -217,6 +217,23 @@ ACTIONS: tuple[Action, ...] = (
         writes="mijenja SB_<broj>_OSZ.docx u mapi objekta",
         step="KORAK 4",
     ),
+    # Project 0008: the cave's declination setting is the 3N › Deklinacija page
+    # (KORAK 2 applies it); these turn a _postp that already exists.
+    Action("3n-dekl-apply", "3N", "Primijeni deklinaciju na _postp (Ng)",
+           "Prebacuje _postp u geografski sjever prema postavci objekta i preračunava "
+           "ga u cSurveyu (crtež se okrene s poligonom). Zatim ponovi KORAK 3a.",
+           "declination.py", ("apply", "{file}"),
+           writes="mijenja <ime>_postp.csx u mapi objekta (Drive čuva prethodne verzije)",
+           file_kind="postp", group="Deklinacija"),
+    Action("3n-dekl-off", "3N", "Vrati _postp u magnetski sjever (Nm)",
+           "Isključuje korekciju deklinacije u _postp i preračunava ga u cSurveyu. "
+           "Zatim ponovi KORAK 3a.",
+           "declination.py", ("off", "{file}"),
+           writes="mijenja <ime>_postp.csx u mapi objekta (Drive čuva prethodne verzije)",
+           file_kind="postp", group="Deklinacija"),
+    Action("3n-dekl-show", "3N", "Deklinacija – stanje datoteke",
+           "Samo čitanje: sjever datoteke, datumi sesija, izračunata deklinacija.",
+           "declination.py", ("show", "{file}"), file_kind="survey", group="Deklinacija"),
     Action("3n-inspect", "3N", "Statistika datoteke",
            "Samo čitanje: statistika bilo koje .csz/.csx datoteke.",
            "inspect_survey.py", ("{file}",), file_kind="survey",

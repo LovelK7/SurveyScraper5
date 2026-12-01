@@ -127,8 +127,11 @@ def _number(text: str | None) -> float | None:
 
 def build(detail: dict, osz_fields: dict | None = None, osz_note: str = "",
           dims: dict | None = None, backfill: dict | None = None,
-          osz_check: dict | None = None) -> list[Step]:
-    """The cave's steps in working order, each with a status and its action."""
+          osz_check: dict | None = None, declination: dict | None = None) -> list[Step]:
+    """The cave's steps in working order, each with a status and its action.
+
+    ``declination`` is ``gui/declination.workflow_state``: the cave's setting
+    and whether its newest _postp / _postp_resolved is in Nm or Ng."""
     files = detail.get("files", [])
     has_leaf = bool(detail.get("leaves"))
     steps: list[Step] = []
@@ -253,6 +256,8 @@ def build(detail: dict, osz_fields: dict | None = None, osz_note: str = "",
                  ("Noviji: " + ", ".join(_names(*moved)) + " – složi ponovno") if moved else "",
                  action="3n-k3c", files=_names(nacrt)))
 
+    _declination_stale(steps, declination)
+
     k3c = steps[-1]
     need_3n = (osz_check or {}).get("missing_for_3n") or []
     if need_3n:
@@ -348,6 +353,36 @@ def build(detail: dict, osz_fields: dict | None = None, osz_note: str = "",
     return steps
 
 
+def _declination_stale(steps: list[Step], state: dict | None) -> None:
+    """Project 0008 (C6): a file whose north disagrees with the cave's setting
+    makes the steps from it on stale – judged by the files' own XML, never
+    by mtimes. A _postp in the wrong north is turned by the Deklinacija
+    action; a wrong _postp_resolved only needs KORAK 3a again (the arrow's
+    label and the plan's extent change with it), and 3b/3c follow."""
+    if not state:
+        return
+    want = "Ng" if state.get("enabled") else "Nm"
+    by_id = {st.id: st for st in steps}
+    a3 = by_id.get("3n-k3a")
+    if state.get("postp") and state["postp"] != want and a3 is not None:
+        a3.status = "stale"
+        a3.action = "3n-dekl-apply" if want == "Ng" else "3n-dekl-off"
+        a3.note = (f"{state.get('postp_name')} je u {state['postp']}, a postavka traži {want} – "
+                   "Primijeni deklinaciju na _postp, pa ponovi KORAK 3a")
+        later = ("3n-k3b", "3n-k3c")
+    elif state.get("resolved") and state["resolved"] != want and a3 is not None:
+        a3.status = "stale"
+        a3.note = "deklinacija promijenjena – ponovi KORAK 3a"
+        later = ("3n-k3b", "3n-k3c")
+    else:
+        return
+    for sid in later:
+        st = by_id.get(sid)
+        if st is not None and st.status == "done":
+            st.status = "stale"
+            st.note = "deklinacija promijenjena – ponovi nakon KORAKA 3a"
+
+
 def read_dims(path: str | None) -> dict | None:
     if not path:
         return None
@@ -371,13 +406,26 @@ def last_backfill(broj) -> dict | None:
         return None
 
 
+def _declination_state(detail: dict) -> dict | None:
+    try:
+        from cave_dossier.gui import declination
+        from cave_dossier.gui.state import tools_dir
+
+        leaves = detail.get("leaves") or []
+        return declination.workflow_state(leaves[0]["path"] if leaves else None,
+                                          detail.get("files", []), tools_dir())
+    except Exception:  # noqa: BLE001 — the page still draws without it
+        return None
+
+
 def for_detail(detail: dict) -> dict:
     """The JSON the page draws: phases + steps, the OSZ read once."""
     osz = _newest(detail.get("files", []), "osz")
     fields, check, note = _read_osz_full(osz["path"] if osz else None)
     dims_file = _newest(detail.get("files", []), "dimenzije")
     steps = build(detail, fields, note, read_dims(dims_file["path"] if dims_file else None),
-                  backfill=last_backfill(detail.get("broj")), osz_check=check)
+                  backfill=last_backfill(detail.get("broj")), osz_check=check,
+                  declination=_declination_state(detail))
     return {
         "phases": [{"id": key, "label": label} for key, label in PHASES],
         "steps": [asdict(step) for step in steps],

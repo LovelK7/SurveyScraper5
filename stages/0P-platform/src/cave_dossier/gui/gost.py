@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from cave_dossier.gui import catalog, layouts, mapping
+from cave_dossier.gui import catalog, declination, layouts, mapping
 from cave_dossier.gui.state import FILE_KINDS, classify, tools_dir
 from cave_dossier.sastavnica import addresses
 from cave_dossier.sastavnica import gost as core
@@ -53,7 +53,15 @@ STEPS: tuple[dict, ...] = (
      "help": "Tlocrt + profil + upisani podaci → <Ime>_nacrt.pdf u mapi projekta. "
              "Ponovi kad promijeniš podatke."},
 )
-STEPS_BY_ID = {step["id"]: step for step in STEPS}
+# Project 0008: turn the project's _postp to the declination setting – run from
+# the page's Deklinacija view, never listed among the steps.
+HIDDEN_STEPS: tuple[dict, ...] = (
+    {"id": "dekl-apply", "action": "3n-dekl-apply", "step": "Deklinacija",
+     "title": "Primijeni deklinaciju na _postp (Ng)", "kind": "postp"},
+    {"id": "dekl-off", "action": "3n-dekl-off", "step": "Deklinacija",
+     "title": "Vrati _postp u magnetski sjever (Nm)", "kind": "postp"},
+)
+STEPS_BY_ID = {step["id"]: step for step in STEPS + HIDDEN_STEPS}
 
 _UPLOAD_EXT = {".csx", ".csz", ".zip", ".png", ".jpg", ".jpeg", ".json"}
 _SAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -136,6 +144,24 @@ def mapping_api(project_id: str, effective=None, *, reset: bool = False,
     except mapping.MappingError as exc:
         raise GostApiError(str(exc)) from exc
     out["label"] = folder.name
+    return out
+
+
+def declination_api(project_id: str, body: dict | None = None) -> dict:
+    """The main page's Deklinacija for a guest project (project 0008): the
+    coordinates are the typed X/Y HTRS of the form, the setting file lives in
+    the project folder, where KORAK 2 finds it beside the survey."""
+    folder = _folder(project_id)
+    tools = _tools()
+    xy = core.parse_htrs(core.load_data(folder).get("htrs"))
+    coords = {"src": "gost", "x": xy[0], "y": xy[1]} if xy else None
+    try:
+        if body is not None:
+            declination.save_folder(folder, coords, tools, body)
+        out = declination.view_folder(folder, view(project_id)["files"], coords, tools,
+                                      folder.name)
+    except declination.DeclinationError as exc:
+        raise GostApiError(str(exc)) from exc
     return out
 
 

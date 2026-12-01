@@ -40,6 +40,10 @@ sastavnica = ["pymupdf>=1.24"]
 # Locality + elevation finders (part 2.1b prefill) — RGI WFS, DGU admin
 # boundaries, INSPIRE EL-COV sampling. All imports are lazy: the base install
 # works without this extra, the finders just report "unavailable".
+# Magnetic declination (3N project 0008): the offline World Magnetic Model
+# (WMM 2010-2025, pure Python, no deps). 3N's declination.py imports it lazily:
+# without it only a manually typed value can be applied.
+nacrt = ["pygeomag>=1.1"]
 geo = [
     "requests>=2.31",
     "geopandas>=0.14",

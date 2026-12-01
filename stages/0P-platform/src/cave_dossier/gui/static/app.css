@@ -207,6 +207,7 @@ a { color: var(--brand-text); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 .warnline { color: var(--stale); margin: 6px 0; }
 .errline { color: var(--danger); margin: 6px 0; }
+.bad-text { color: var(--danger); }
 /* folded panels above a stage's steps (3N: cSurvey setup, Dijagnostika) */
 .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); margin-bottom: 14px; }
 .panel.attention { border-color: var(--stale-line); }

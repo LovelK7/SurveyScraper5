@@ -38,19 +38,28 @@ python $T\csurvey_app_settings.py apply     # `show` compares, `check` only warn
 # that cave only (KORAK 1 and 2 pick it up); edit it in the dashboard, 3N > Mapiranje simbola
 python $T\tdx_mapping.py show "path\to\file.csx"   # the mapping that file gets
 
+# Per cave, optional: draw it in geographic north (project 0008). Off by default; the dashboard's
+# 3N > Deklinacija page writes deklinacija-objekt.json into the SB_ folder (Gost: the project folder)
+# and KORAK 2 applies it. Offline WMM model (pygeomag), the cave's SB X/Y and each session's date.
+python $T\declination.py show  $INTAKE --sb 1103 [--json]   # north of every file, the computed value
+python $T\declination.py apply "path\to\x_postp.csx"       # turn an existing _postp (recalculates in cSurvey)
+python $T\declination.py off   "path\to\x_postp.csx"       # back to magnetic north
+#   apply flags: --date YYYY-MM-DD, --value DEG, --htrs X Y | --latlon LAT LON, --no-recalc
+
 # KORAK 1 — raw TDX export -> <name>_prep.csx (symbols renamed so they survive import)
 python $T\preprocess_tdx_csx.py $INTAKE --sb 1103 --force
 #   or: python $T\preprocess_tdx_csx.py "path\to\raw.csx" --force
 
 # [cSurvey] open <name>_prep.csx, then File > Save As
 
-# KORAK 2 — the saved file -> <name>_postp.csx (cross-sections moved beside their cut with cSurvey's own marker (xsections.py), spline linetypes, water brush, sign sizes, walls merged, turned and ordered (wall_orient.py), the file settings in tdx-mapping.json postimport; last, the cave's symbol theme if its mapping names one — theme_apply.korak2_step, --no-theme skips it)
+# KORAK 2 — the saved file -> <name>_postp.csx (cross-sections moved beside their cut with cSurvey's own marker (xsections.py), spline linetypes, water brush, sign sizes, walls merged, turned and ordered (wall_orient.py), the file settings in tdx-mapping.json postimport; then the cave's symbol theme if its mapping names one — theme_apply.korak2_step, --no-theme skips it; last, when the cave's deklinacija-objekt.json is on, geographic north + a headless recalc — declination.apply_step, --no-declination skips it)
 python $T\fix_imported_linetypes.py $INTAKE --sb 1103 --force
 #   or: python $T\fix_imported_linetypes.py "path\to\saved.csx" --force
 
 # [cSurvey] open <name>_postp.csx, correct the sketch, save
 
-# KORAK 3a — _postp -> <name>_postp_resolved (entrance + its size for the OSZ, depth label, scale bar, north arrow, A4 print setup)
+# KORAK 3a — _postp -> <name>_postp_resolved (entrance + its size for the OSZ, depth label, scale bar, north arrow
+#   labelled "Nm <year>" or "Ng", A4 print setup); refuses an Ng file whose geometry was not recalculated
 python $T\nacrt_finish.py $INTAKE --sb 1103 --force            # shows the layout menu
 #   --yes accepts the proposed layout; --layout N picks menu entry N; --dry-run writes nothing
 #   --layouts-json PATH: the menu as data (placements + wall outlines), a dry run; the dashboard draws it

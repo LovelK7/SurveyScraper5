@@ -39,7 +39,7 @@ const KIND_LABEL = {
 };
 
 const STAGE_ICON = {
-  home: "home", fast: "star", map3n: "nacrt", udruge: "udruge", "1T": "teren", "2B": "baza", "3N": "nacrt", "4G": "geo", "4I": "karta",
+  home: "home", fast: "star", map3n: "nacrt", dekl3n: "nacrt", udruge: "udruge", "1T": "teren", "2B": "baza", "3N": "nacrt", "4G": "geo", "4I": "karta",
   "4O": "osz", "4F": "foto", "4S": "sastavnica", "5O": "osobe", "5D": "dosje", "6P": "predaja",
 };
 const DIR_ICON = {
@@ -416,9 +416,10 @@ function renderNav() {
     // sub-pages (3N: Mapiranje simbola, Sastavnica) are listed only while the
     // parent or one of them is open
     const children = stages.filter(c => c.parent === s.label);
-    const open = S.tab === s.label || children.some(c => c.label === S.tab) || (s.label === "3N" && S.tab === "map3n");
+    const open = S.tab === s.label || children.some(c => c.label === S.tab) || (s.label === "3N" && ["map3n", "dekl3n"].includes(S.tab));
     if (!open) continue;
-    if (s.label === "3N") kids.push(item("map3n", "3N", "Mapiranje simbola", null, true));
+    if (s.label === "3N") kids.push(item("map3n", "3N", "Mapiranje simbola", null, true),
+      item("dekl3n", "3N", "Deklinacija", null, true));
     for (const c of children) kids.push(item(c.label, s.label, c.title, null, true));   // drawn like Mapiranje: indented, the parent's chip
   }
   kids.push(h("div", { class: "nav-group" }, "Dokumentacija"));
@@ -465,6 +466,7 @@ function renderPage() {
   if (S.tab === "fast") return main.replaceChildren(...renderFast());
   if (S.tab.startsWith("doc:")) return main.replaceChildren(...renderDoc(S.tab.slice(4)));
   if (S.tab === "map3n") return main.replaceChildren(...renderMapping());  // mapping.js
+  if (S.tab === "dekl3n") return main.replaceChildren(...renderDeclination());  // declination.js
   if (S.tab === "udruge") return main.replaceChildren(...renderSocieties());
   const stage = S.catalog.stages.find(s => s.label === S.tab);
   if (!stage) return setTab("home");
@@ -840,6 +842,10 @@ function renderStage(stage) {
     h("div", { class: "row" }, icon("nacrt", "lg"),
       h("span", { style: "flex:1" }, "Koji TopoDroid simbol postaje koji cSurvey znak, boja poligona, veličine znakova – zadano za sve objekte, a za ovaj objekt se može prilagoditi prije KORAKA 1 ili 2."),
       h("button", { class: "btn", onclick: () => setTab("map3n") }, "Mapiranje simbola →"))));
+  if (stage.label === "3N") out.push(h("div", { class: "card note", style: "margin-bottom:14px" },
+    h("div", { class: "row" }, icon("nacrt", "lg"),
+      h("span", { style: "flex:1" }, "Nacrt u geografskom sjeveru (Ng) umjesto magnetskog (Nm): uključi prije KORAKA 2, a deklinacija se izračuna iz datuma i koordinata ulaza."),
+      h("button", { class: "btn", onclick: () => setTab("dekl3n") }, "Deklinacija →"))));
   if (stage.label === "3N") out.push(h("div", { class: "card note", style: "margin-bottom:14px" },
     h("div", { class: "row" }, icon("sastavnica", "lg"),
       h("span", { style: "flex:1" }, "Sastavnica Nacrta za Illustrator (ruta B): na cSurvey ruti slaže se sama u KORAKU 3c, ovaj podkorak treba samo kad se nacrt crta u Illustratoru."),
@@ -1716,7 +1722,7 @@ function onJobDone(j) {
   for (const panel of Object.values(TOP_GROUPS))
     if (panel.status && (S.panelStatus || {})[panel.kind]) loadPanelStatus(panel, true);
   toast(`${j.title}: ${j.returncode === 0 || j.returncode === 1 ? "gotovo" : "završilo s kodom " + j.returncode}`, ![0, 1].includes(j.returncode));
-  if (S.broj !== null) { S.dossier = null; S.predaja = null; loadCave(); }
+  if (S.broj !== null) { S.dossier = null; S.predaja = null; declReset(); loadCave(); }
 }
 
 function renderJobs() {

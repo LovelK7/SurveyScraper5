@@ -53,7 +53,7 @@ python prod\build_prod.py --version 2.0 --publish   # copy to the Drive (via /pu
 2. on the first run, or when `bundle.zip` is newer than the install, installs to
    `%LOCALAPPDATA%\CaveDossier\v<X>`. That means: a Python 3.11+ check (with
    install instructions when it is missing), extract, venv, `pip install -e
-   .[osz,photos,geo,karta,sastavnica,sb-write]`, Playwright Chromium, a local copy of
+   .[osz,photos,geo,karta,sastavnica,sb-write,nacrt]`, Playwright Chromium, a local copy of
    `podaci\geo`, and an `.env` with `LOCAL_DRIVE_ROOT` derived from the
    launcher's location plus the shared georef.hr login. Then **3N KORAK 0**
    runs: cSurvey's app settings into the registry, and a local cSurvey copy

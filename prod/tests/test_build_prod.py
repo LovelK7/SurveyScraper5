@@ -102,7 +102,7 @@ def test_bootstrap_installs_karta_flow(staged):
     # Since v1.2 operator machines collect the isječak karte themselves:
     # the [karta] extra, the chromium download, and no unfilled GEOREF tokens.
     text = (staged / "v9.9" / "bootstrap.ps1").read_text(encoding="ascii")
-    assert ".[osz,photos,geo,karta,sastavnica,sb-write]" in text
+    assert ".[osz,photos,geo,karta,sastavnica,sb-write,nacrt]" in text
     assert "'playwright', 'install', 'chromium'" in text
     assert "@GEOREF_" not in text
 

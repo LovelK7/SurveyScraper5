@@ -170,8 +170,29 @@ function render() {
       ...renderMapping());
     return;
   }
+  if (G.view === "deklinacija") {
+    view.replaceChildren(h("div", { class: "row", style: "margin-bottom:10px" },
+      h("button", { class: "btn", onclick: () => setTab("3N") }, "← Natrag na korake"),
+      h("span", { class: "muted" }, `Deklinacija za projekt „${p.id}” – sprema se u njegovu mapu; koordinate su upisani X Y HTRS.`)),
+      ...declinationPanel());   // declination.js
+    return;
+  }
   view.replaceChildren(filesCard(p), dataCard(p), stepsCard(p));
 }
+
+// declination.js on the guest page: keyed by the project, the setting in its folder
+window.DECL_TARGET = {
+  key: () => G.id,
+  label: () => G.id || "",
+  get: () => api(`gost-declination?id=${encodeURIComponent(G.id)}`),
+  save: body => api(`gost-declination?id=${encodeURIComponent(G.id)}`, body),
+  run: which => {
+    const p = G.project;
+    const postp = p ? p.files.filter(f => f.kind === "postp").sort((a, b) => b.modified - a.modified)[0] : null;
+    if (!postp) return toast("Projekt nema _postp datoteke.", true);
+    runStep({ id: which === "apply" ? "dekl-apply" : "dekl-off" }, postp.path);
+  },
+};
 
 function filesCard(p) {
   const input = h("input", { type: "file", multiple: true, hidden: true,
@@ -263,6 +284,10 @@ function stepsCard(p) {
         "Mapiranje simbola…"),
       h("span", { class: "muted" }, "TopoDroid → cSurvey: znakovi, linije, površine i poligon, samo za ovaj projekt.")));
     if (s.id === "k2") { const tp = themePicker(); if (tp) body.append(tp); }   // mapping.js
+    if (s.id === "k2") body.append(h("div", { class: "row", style: "margin-top:8px" },
+      h("button", { class: "btn small", onclick: () => { G.view = "deklinacija"; render(); window.scrollTo(0, 0); } },
+        "Deklinacija…"),
+      h("span", { class: "muted" }, "Nacrt u geografskom sjeveru (Ng) umjesto magnetskog (Nm) – uključi prije KORAKA 2.")));
     if (s.layout && files.length) body.append(sheetPicker(chosen(), layoutInput));
     return h("div", { class: "gost-step" + (done ? " done" : "") + (s.manual ? " manual" : "") },
       h("div", { class: "tag" }, s.step, done ? " ✓" : ""), body);
@@ -394,6 +419,7 @@ async function poll() {
           Object.assign(j, { running: upd.running, returncode: upd.returncode });
           if (finished) {
             toast(`${j.title}: ${j.returncode === 0 ? "gotovo" : "završilo s kodom " + j.returncode}`, j.returncode !== 0);
+            if (typeof declReset === "function") declReset();
             reloadProject();
           }
         } catch (_) { j.running = false; }

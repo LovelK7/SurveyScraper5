@@ -143,6 +143,10 @@ TOOLS = [
     "themes.py",
     "theme_svg.py",
     "tdx_name_recover.py",
+    # Magnetic declination (project 0008): KORAK 2's last step and KORAK 3a's
+    # Nm/Ng label + stale-geometry guard import it; the dashboard's Deklinacija
+    # page loads it by path. Needs pygeomag (the [nacrt] extra) to compute.
+    "declination.py",
 ]
 # production/themes/<id>/ -> csurvey_alati/teme/<id>/: theme.json and the split
 # artwork (signs/lines/areas *.svg + index.json). themes.default_themes_root()

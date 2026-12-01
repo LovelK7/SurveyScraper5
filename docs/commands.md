@@ -369,6 +369,15 @@ cavedossier sastavnica 1234 --force        # overwrite a delivered file this too
 #   python sastavnica-template/tools/build_blank.py                       # rebuild the blank
 # then update sastavnica/addresses.py from the cells dump.
 
+# ── Magnetic declination (3N, project 0008 — optional, per cave) ──────
+# The nacrt in geographic north (arrow "Ng") instead of magnetic ("Nm <year>").
+# Off by default; the dashboard's 3N > Deklinacija page writes the cave's
+# deklinacija-objekt.json and KORAK 2 (fix_imported_linetypes.py) applies it
+# last (--no-declination skips). Offline WMM (pip extra [nacrt] = pygeomag).
+python stagesN-nacrt\production	ools\declination.py show  <file | INTAKE --sb N> [--json]
+python stagesN-nacrt\production	ools\declination.py apply <file | INTAKE --sb N> [--date YYYY-MM-DD] [--value DEG] [--htrs X Y | --latlon LAT LON] [--no-recalc]
+python stagesN-nacrt\production	ools\declination.py off   <file | INTAKE --sb N> [--no-recalc]
+
 # ── Nacrt (part 3N KORAK 3 + 2.1e — the finished Nacrt for the cSURVEY
 #    drafting route; composes the printed plan and profile onto that same
 #    title block and delivers SB_<broj>_nacrt.pdf into the intake leaf) ────

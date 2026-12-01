@@ -8,7 +8,7 @@
 #   2. find the society archive root (probe upward for !Speleo_baza_SUE_*.xlsm)
 #   3. first run / newer bundle.zip: install to %LOCALAPPDATA%\CaveDossier\v@VERSION@
 #      (Python 3.11+ check, extract bundle, venv, pip install
-#      .[osz,photos,geo,karta,sastavnica,sb-write] + playwright chromium, copy podaci\geo locally,
+#      .[osz,photos,geo,karta,sastavnica,sb-write,nacrt] + playwright chromium, copy podaci\geo locally,
 #      generate .env with the derived LOCAL_DRIVE_ROOT + shared georef login,
 #      then 3N KORAK 0: cSurvey's app settings + a local cSurvey copy)
 #   4. the dashboard: if this version's is already running, open it in the
@@ -271,7 +271,7 @@ try {
 
         W 'Instaliram pakete (pip; ovo je najduzi korak)...'
         Push-Location $installDir
-        $pipExit = Run-Logged $venvPy @('-m', 'pip', 'install', '--disable-pip-version-check', '-e', '.[osz,photos,geo,karta,sastavnica,sb-write]')
+        $pipExit = Run-Logged $venvPy @('-m', 'pip', 'install', '--disable-pip-version-check', '-e', '.[osz,photos,geo,karta,sastavnica,sb-write,nacrt]')
         Pop-Location
         if ($pipExit -ne 0) {
             W ''

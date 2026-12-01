@@ -376,6 +376,12 @@ class Workspace:
                         "syn": (SBReader._cell_as_text(record, syn_col) if syn_col else None) or "",
                         "sue": (SBReader._cell_as_text(record, s.sb_archive_reference_column)
                                 if s.sb_archive_reference_column else None) or "",
+                        # HTRS96 entrance coordinates — the 3N Deklinacija page
+                        # computes the declination there (project 0008)
+                        "x": (parse_optional_float(SBReader._cell_as_text(record, s.sb_x_htrs_column))
+                              if s.sb_x_htrs_column else None),
+                        "y": (parse_optional_float(SBReader._cell_as_text(record, s.sb_y_htrs_column))
+                              if s.sb_y_htrs_column else None),
                     })
             except Exception as exc:  # noqa: BLE001 — the picker still has the folders
                 error = f"SB se ne može pročitati ({type(exc).__name__}: {exc})"

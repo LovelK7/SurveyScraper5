@@ -473,3 +473,8 @@ when an idea's time comes. Nothing here is a commitment.
 - 2026-12-01 — 4G map: let the operator type a Lokalitet name RGI does not have (today only SB's own unmatched tokens can be ticked).
 - 2026-12-01 — 4G map: declutter colliding labels (SB 1220: Cajtige / Cajtnik overlap at the default zoom).
 - 2026-12-01 — Bioportal's WFS (`services.bioportal.hr/wfs`) also publishes `dzzpnpis:katastar_speleoskih_rh` (a speleological cadastre layer) — worth a look for the registry (cross-check against SB, positions, names).
+- 2026-12-01 — 3N declination (0008): relabel already delivered nacrti (`N` → `Nm <year>`) on their next re-run, or by a batch.
+- 2026-12-01 — 3N declination: the 4S Illustrator route has no cSurvey arrow – put the declination and the north type into the sastavnica, or a note.
+- 2026-12-01 — 3N declination: `inspect_survey.py` could report the session dates, declination and nordcorrectionmode.
+- 2026-12-01 — 3N declination: WMM2030 lands Dec 2029 – bump pygeomag and extend the D4 upper bound (`MODEL_LAST` in declination.py).
+- 2026-12-01 — 3N declination: the 3a refusal prints on stderr with `°`/`–`; a cp1252 console garbles them (the dashboard is UTF-8 and fine).

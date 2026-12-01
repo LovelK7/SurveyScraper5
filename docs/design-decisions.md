@@ -68,6 +68,7 @@ keeps the chronology.
 - [3N cross-sections: beside the cut, with cSurvey's own marker (2026-11-29)](#3n-cross-sections-beside-the-cut-with-csurveys-own-marker-2026-11-29)
 - [3N cSurvey start-up: NGen, from the dashboard (2026-12-01)](#3n-csurvey-start-up-ngen-from-the-dashboard-2026-12-01)
 - [4G locality map: a web map, Lokalitet by scale tier (2026-12-01)](#4g-locality-map-a-web-map-lokalitet-by-scale-tier-2026-12-01)
+- [3N magnetic declination: Ng by cSurvey's own correction, opt-in per cave (2026-12-01)](#3n-magnetic-declination-ng-by-csurveys-own-correction-opt-in-per-cave-2026-12-01)
 
 ---
 
@@ -2505,3 +2506,48 @@ failures, and every one got its hillshade (4.7–7.2 s each).
 Found on the way: `provision._copy_from_crospeleo` called `.is_dir()` on
 `None` in prod, where there is no sibling repo. That would have crashed
 `fetch-data` on an operator's machine. Fixed.
+
+## 3N magnetic declination: Ng by cSurvey's own correction, opt-in per cave (2026-12-01)
+
+Every nacrt was drawn in magnetic north, yet the KORAK 3a arrow read a plain
+`N`. Project [0008](../stages/3N-nacrt/projects/0008-magnetic-declination/brief.md)
+lets the operator tick one box per cave and get geographic north. Design
+settled with the user 2026-11-29, spike accepted 2026-12-01.
+
+**What the user decided**
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | The label replaces the `N` in cSurvey's own text slot above the arrow (`hnv="1"` + `text`) | an attribute change only; the layout height is unchanged |
+| D2 | Magnetic reads **`Nm <survey year>`** (several years: `Nm 2024–2025`, en dash), geographic reads **`Ng`** | magnetic north drifts about 0.1°/yr, geographic does not. Spelling revised by the user 2026-12-01 from `mN`/`gN` to cSurvey's own `Nm` form. Supersedes 0004's plain `N`; already delivered nacrti keep `N` until re-run |
+| D3 | Off by default, opt-in per cave (SB and Gost alike) | nothing changes for a cave unless the operator ticks it |
+| D4 | The date is the session date, prefilled and editable; it blocks only when missing, unreadable, in the future or before 2010 | 55/55 real exports carry it; a gate on every cave would be noise |
+
+**Technical calls**
+
+| # | Call | Why |
+|---|---|---|
+| C1 | cSurvey's native session declination (`nordcorrectionmode="1"`, per-session `declination`); azimuths never rewritten | reversible (`off` returns to Nm within 0.01 m), raw data kept, Therion stays authoritative |
+| C2 | Applied last in KORAK 2 and recalculated headlessly, not in KORAK 1 | before the import binds the sketch, a rotated centerline would misbind it; after binding, warping carries it |
+| C3 | Offline WMM (`pygeomag`, WMM2010–2025) is the only production source; NOAA is a dev cross-check (`noaa_check.py`) | fail-soft, offline, no key |
+| C4 | Coordinates: SB X/Y HTRS (own TM inverse, < 1 mm vs pyproj); Gost the typed X/Y; else the centre of Croatia with a note | see the sweep below for the fallback's error |
+| C5 | Per-cave `deklinacija-objekt.json` in the SB leaf (Gost: the project folder), separate from the mapping | travels with the survey; resetting the mapping does not wipe it |
+| C6 | Staleness from the files' own XML: a `_postp`/`_resolved` whose north disagrees with the setting makes 3a–3c stale | Drive mtimes are unreliable; self-healing |
+| C7 | One value per session from that session's date, rounded to 0.01° | multi-session files get the right value each |
+| C8 | Oriented plan signs (Rotable, angle ≠ 0) are turned by the same angle; upright ones (angle 0) stay upright, like the texts | warping moves a sign's point, never its angle (found by T1) |
+| C9 | 3a refuses an `Ng` file on two checks: shot direction ≠ azimuth + declination (never recalculated), or a sketch-bound shot still flagged changed (`planpd c="1"`: recalculated without warping) | the first check alone passes the second case |
+
+**Validated.** T1 on SB 1465 (107 shots), declination 5.00°: centerline and
+sketch both turned 5.01° (worst point 1.3 cm, the file's rounding); profile,
+lengths, depth and entrance size unchanged; a second recalc moves nothing; a
+cSurvey GUI open, F9 and save kept the attributes. NOAA agreement: 3 reference
+points within 0.06° (IGRF for pre-2025 dates), the 9 live intake caves within
+0.005°. Spread over all 1,475 SB coordinates on 2025-06-01: 4.44°–5.15°, so
+the centre-of-Croatia fallback (4.68°) is off by at most 0.47°.
+
+**Found on the way: the headless recalc never warped.** `cPlotPlan.Calculate`
+asks before warping when `ShowWarpingDetails` is on (cSurvey's default); with
+no handler headless, the answer stays `DialogResult.None` and the bound sketch
+is silently left behind (cPlotPlan.vb:1152-1157). `csurvey_headless.ps1 recalc`
+now turns the question off for the run and restores the file's flag. This
+mattered before 0008 too: 3b's recalc never carried a sketch after a shot edit.

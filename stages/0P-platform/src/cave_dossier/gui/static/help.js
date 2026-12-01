@@ -234,6 +234,16 @@ const HELP = {
         "Nakon spremanja ponovi KORAK koji kartica gore navodi."],
     n: "Vrati na zadano briše prilagodbu ovog objekta.",
   },
+  // ── 3N Deklinacija (declination.js, project 0008) ──────────────────
+  "dekl3n": {
+    t: "Magnetska deklinacija",
+    d: "Kompas mjeri prema magnetskom sjeveru, koji je u Hrvatskoj 3–5° istočno od geografskog. Uključeno, cSurvey okrene poligon i crtež za tu razliku i strelica sjevera piše „Ng”; isključeno piše „Nm <godina>”.",
+    s: ["Uključi kvačicu i Spremi – najbolje prije KORAKA 2, koji tada sam okrene nacrt.",
+        "Datum je iz datoteke; promijeni ga samo ako je krivi. Mora biti između 2010. i danas.",
+        "Koordinate ulaza dolaze iz SB-a (X/Y HTRS); bez njih se računa za sredinu Hrvatske.",
+        "Ako _postp već postoji, gumb Primijeni na _postp ga preračuna u cSurveyu – zatim ponovi KORAK 3a, 3b i 3c."],
+    n: "Sirovi podaci se ne mijenjaju: isključivanje vraća nacrt točno u magnetski sjever.",
+  },
   "map-theme": {
     t: "Tema",
     d: "Izgled znakova, linija i površina na nacrtu – u boji ili crno-bijelo.",

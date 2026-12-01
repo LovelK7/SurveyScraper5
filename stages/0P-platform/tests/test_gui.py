@@ -1127,3 +1127,99 @@ def test_workflow_locality_choice_after_the_osz_makes_it_stale():
     files[1] = _f("other", "lokalitet-objekt.json", 200)
     step = next(s for s in workflow.build(detail) if s.id == "osz-prefill")
     assert step.status == "stale" and "karti" in step.note
+
+
+# ── 3N Deklinacija (project 0008) ───────────────────────────────────
+
+_DECL_CSX = """<?xml version="1.0" encoding="utf-8"?>
+<csurvey version="1.14"><properties nordcorrectionmode="{mode}"><sessions>
+<session date="2025.06.18" description="d" nordtype="0" declinationenabled="{on}" declination="{d}" />
+</sessions></properties><segments /><plan><layers /></plan></csurvey>
+"""
+
+
+def _decl_csx(path, north="Nm"):
+    ng = north == "Ng"
+    path.write_text(_DECL_CSX.format(mode="1" if ng else "0", on="1" if ng else "0",
+                                     d="4.50" if ng else "0.00"), encoding="utf-8")
+
+
+def _done_chain():
+    return [_f("raw", "a.csx", 100), _f("prep", "a_prep.csx", 200), _f("postp", "a_postp.csx", 300),
+            _f("resolved", "a_postp_resolved.csx", 400), _f("plan", "a_plan.pdf", 500),
+            _f("profile", "a_profile.pdf", 500), _f("dimenzije", "a_dimenzije.json", 500),
+            _f("nacrt", "SB_1220_nacrt.pdf", 600), _f("osz", "SB_1220_OSZ.docx", 50)]
+
+
+def test_workflow_declination_change_stales_3a_to_3c():
+    detail = {"leaves": [{}], "files": _done_chain(), "karta": {"exists": True}}
+    osz = {"opis": "x", "duljina": "18", "dubina": "5"}
+    agree = {"enabled": False, "postp": "Nm", "resolved": "Nm", "postp_name": "a_postp.csx"}
+    states = _states(workflow.build(detail, osz, dims={"l": 18}, declination=agree))
+    assert states["3n-k3a"] == states["3n-k3b"] == states["3n-k3c"] == "done"
+    # ticked, KORAK 2 long done: the _postp must be turned first
+    steps = workflow.build(detail, osz, dims={"l": 18}, declination=dict(agree, enabled=True))
+    a3 = next(s for s in steps if s.id == "3n-k3a")
+    assert (a3.status, a3.action) == ("stale", "3n-dekl-apply")
+    assert _states(steps)["3n-k3b"] == _states(steps)["3n-k3c"] == "stale"
+    # the _postp turned, the finished file not yet: 3a again
+    steps = workflow.build(detail, osz, dims={"l": 18},
+                           declination={"enabled": True, "postp": "Ng", "resolved": "Nm"})
+    a3 = next(s for s in steps if s.id == "3n-k3a")
+    assert (a3.status, a3.action) == ("stale", "3n-k3a")
+    # unticked again: back to magnetic
+    steps = workflow.build(detail, osz, dims={"l": 18},
+                           declination={"enabled": False, "postp": "Ng", "resolved": "Ng"})
+    assert next(s for s in steps if s.id == "3n-k3a").action == "3n-dekl-off"
+
+
+def test_declination_page_saves_the_setting_and_reads_file_states(server):
+    base, _, leaf = server
+    _decl_csx(leaf / "a_postp.csx")
+    status, view = _call(base, "/api/declination/1220")
+    assert status == 200 and view["enabled"] is False
+    assert view["session_dates"] == ["2025-06-18"]
+    postp = next(f for f in view["files"] if f["kind"] == "postp")
+    assert postp["label"] == "Nm 2025"
+    assert view["stale_files"] == []
+
+    status, saved = _call(base, "/api/declination/1220",
+                          {"enabled": True, "date": None, "manual_value": "4,5"})
+    assert status == 200 and saved["enabled"] is True and saved["manual_value"] == 4.5
+    written = json.loads((leaf / "deklinacija-objekt.json").read_text(encoding="utf-8"))
+    assert written["enabled"] is True and written["date"] is None
+    assert saved["stale_files"] == ["a_postp.csx"]          # the _postp still says Nm
+
+    status, data = _call(base, "/api/declination/1220", {"enabled": True, "date": "2009-01-01"})
+    assert status == 400 and "2010" in data["error"]
+    status, data = _call(base, "/api/declination/999", {"enabled": True})
+    assert status == 400 and "nema mapu" in data["error"]
+
+
+def test_declination_actions_are_in_the_catalog():
+    from cave_dossier.gui import catalog
+    apply, off = catalog.BY_ID["3n-dekl-apply"], catalog.BY_ID["3n-dekl-off"]
+    assert apply.tool == off.tool == "declination.py"
+    assert apply.file_kind == off.file_kind == "postp"
+    assert apply.writes and off.writes                      # asks before it runs
+
+
+def test_gost_declination_uses_the_typed_coordinates_and_the_project_folder(server, gost_root):
+    from cave_dossier.gui import gost as gui_gost
+
+    base, _, _ = server
+    _call(base, "/api/gost-new", {"name": "Jama"})
+    folder = gost_root / "Jama"
+    _decl_csx(folder / "jama_postp.csx")
+    _call(base, "/api/gost-save", {"id": "Jama", "data": {"htrs": "345000 5010000"}})
+    status, view = _call(base, "/api/gost-declination?id=Jama")
+    assert status == 200 and view["coords"] == {"src": "gost", "x": 345000.0, "y": 5010000.0}
+    assert "345000" in view["coords_text"]
+    status, view = _call(base, "/api/gost-declination?id=Jama", {"enabled": True})
+    assert status == 200 and view["enabled"] is True
+    assert (folder / "deklinacija-objekt.json").is_file()
+    # the turn of an existing _postp is a hidden step, never in the page's list
+    action, args, _ = gui_gost.step_args("Jama", "dekl-apply", None)
+    assert action.id == "3n-dekl-apply" and args == ["apply", str(folder / "jama_postp.csx")]
+    _, page = _call(base, "/api/gost")
+    assert not any(s["id"].startswith("dekl") for s in page["steps"])
