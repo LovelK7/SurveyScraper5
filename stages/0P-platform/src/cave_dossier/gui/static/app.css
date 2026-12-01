@@ -221,6 +221,10 @@ a { color: var(--brand-text); }
 .panel > summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .panel-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; }
 .panel > .grid { padding: 4px 14px 14px; }
+/* Mapiranje: the header's one-line "what is in here", on its own row */
+.panel-what { flex-basis: 100%; color: var(--muted); font-size: 13px; padding-left: 18px; }
+.map-panel > .card, .map-panel > .grid { margin: 4px 14px 14px; }
+.map-panel > .grid { padding: 0; }
 .chip.warn { background: var(--stale-soft); color: var(--stale); border-color: var(--stale-line); }
 .chip.bad { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
 .group-title { margin: 22px 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }

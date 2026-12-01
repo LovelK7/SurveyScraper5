@@ -129,12 +129,51 @@ function renderMapping() {
   out.push(h("div", { class: "help", style: "margin:4px 0 0" }, "Tema: ", h("b", {}, M.edit.theme ? themeName(M.edit.theme) : "bez teme"),
     " – sličice ispod pokazuju njezin izgled. Bira se na stranici 3N, u KORAKU 2. ",
     h("a", { href: "#", onclick: e => { e.preventDefault(); setTab("3N"); } }, "Na 3N →")));
-  // in working order: KORAK 1 (before the import) first, then KORAK 2
-  out.push(h("h3", { class: "group-title" }, "Simboli, linije i površine – KORAK 1", helpBtn("map-symbols")), symbolsCard());
-  out.push(h("h3", { class: "group-title" }, "Poligon – KORAK 2", helpBtn("map-centerline")), centerlineCard());
-  out.push(h("h3", { class: "group-title" }, "Veličine i uvoz – KORAK 2", helpBtn("map-sizes")), h("div", { class: "grid" }, sizesCard(), importCard()));
+  // in working order: KORAK 1 (before the import) first, then KORAK 2. Each a
+  // folded panel whose header says what it holds (user, 2026-12-01: the symbol
+  // list took ages of scrolling to reach the centerline).
+  const nSym = k => M.cat.tdx.filter(r => r.kind === k).length;
+  out.push(mapSection("symbols", "Simboli, linije i površine – KORAK 1", "map-symbols",
+    `Koji TopoDroid znak, linija i površina postaje koji cSurvey element (${nSym("point")} znakova, ${nSym("line")} linija, ${nSym("area")} površina). Djeluje prije uvoza u cSurvey.`,
+    ["points", "lines", "areas", "generic"], false, () => [symbolsCard()]));
+  out.push(mapSection("centerline", "Poligon – KORAK 2", "map-centerline",
+    "Boja i debljina vlakova, vizura i mjernih točaka te veličina njihovih oznaka – s pregledom.",
+    ["postimport"], true, () => [centerlineCard()]));
+  out.push(mapSection("sizes", "Veličine i uvoz – KORAK 2", "map-sizes",
+    "Veličine znakova i natpisa te uvozne postavke (splajnovi, voda, spajanje i smjer zidova).",
+    ["postimport", "generic"], true, () => [h("div", { class: "grid" }, sizesCard(), importCard())]));
   requestAnimationFrame(() => autofitIn($("#main")));
   return out;
+}
+
+// One folded section. `parts` are the override's sections (sectionHr) it
+// edits: its header says "prilagođeno" / "nespremljeno" for them. Open or
+// folded is remembered per section; `openByDefault` until first chosen.
+function mapSection(key, title, help, what, parts, openByDefault, body) {
+  const storeKey = "cd.map.open." + key;
+  let saved = null;
+  try { saved = localStorage.getItem(storeKey); } catch (_) {}
+  const open = saved === null ? openByDefault : saved === "1";
+  const d = M.data;
+  const custom = (d.changed || []).some(p => parts.includes(p));
+  const pending = isDirty() && changedSections(d.effective, M.edit).some(p => parts.includes(p));
+  const helpEl = helpBtn(help);
+  const sum = h("summary", {},
+    h("span", { class: "panel-title" }, title),
+    helpEl,
+    custom ? h("span", { class: "chip warn" }, "prilagođeno za ovaj objekt") : null,
+    pending ? h("span", { class: "chip bad" }, "nespremljeno") : null,
+    h("span", { class: "panel-what" }, what));
+  // the "?" opens its help, never folds the section (capture: before its own handler)
+  if (helpEl) helpEl.addEventListener("click", e => e.preventDefault(), true);
+  const det = h("details", { class: "panel map-panel" }, sum, ...(open ? body() : []));
+  if (open) det.open = true;
+  det.addEventListener("toggle", () => {
+    try { localStorage.setItem(storeKey, det.open ? "1" : "0"); } catch (_) {}
+    // the body is built only when opened: the symbol list is hundreds of rows
+    if (det.open && det.children.length === 1) { det.append(...body()); autofitIn(det); }
+  });
+  return det;
 }
 
 // What applies, what changed, and which KORAK to redo.
