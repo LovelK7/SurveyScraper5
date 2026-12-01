@@ -35,7 +35,7 @@ from cave_dossier.geo.models import NamedPlaceHit
 from cave_dossier.geo.scale_tiers import MIKRO, TIER_LABELS, tier_of
 from cave_dossier.geo.toponym_matcher import fuzzy_best_match
 
-MAP_VERSION = 1
+MAP_VERSION = 2   # 2: protected areas + exclusion fixes (2026-12-01)
 MAP_JSON = "map.json"
 HILLSHADE_PNG = "hillshade.png"
 
@@ -117,16 +117,20 @@ def build_map_data(
         if item is not None:
             toponyms.append(item)
 
-    island = None
+    extent_names: list[str] = []
     if regional_lookup is not None:
         island = regional_lookup.island(cave.x, cave.y)
-        regional = (([island] if island is not None else [])
+        areas = regional_lookup.protected_areas(cave.x, cave.y)
+        backed = ([island] if island is not None else []) + areas
+        extent_names = [c.name for c in backed]
+        regional = (backed
                     + regional_lookup.from_neighbours(cave.x, cave.y, neighbours or [])
                     + regional_lookup.nearest_regional(cave.x, cave.y))
         _merge_regional(toponyms, regional, cave, sb_tokens, to_wgs84, notes)
-    auto_names = auto_lokalitet_names(subset, island.name if island is not None else None)
+    auto_names = auto_lokalitet_names(subset, extent_names)
+    folded_auto = {_fold(n) for n in auto_names}
     for item in toponyms:
-        if item["tier"] == 3 and island is not None and _fold(item["name"]) == _fold(island.name):
+        if item["tier"] == 3 and _fold(item["name"]) in folded_auto:
             item["auto"] = True
 
     names = [t["name"] for t in toponyms]
@@ -224,7 +228,8 @@ def _toponym(hit: NamedPlaceHit, cave: CaveInputs, finder_radius_m: float,
 
 # Regional sources, most certain first (regional.py): an island the cave is
 # on beats SB's neighbours, which beat a bare nearby RGI point.
-_REGIONAL_RANK = {"otok": 0, "sb-susjedi": 1, "rgi-radius": 2, "rgi-regionalno": 3}
+_REGIONAL_RANK = {"otok": 0, "zasticeno-podrucje": 1, "sb-susjedi": 2, "rgi-radius": 3,
+                  "rgi-regionalno": 4}
 
 
 def _merge_regional(toponyms: list[dict], candidates, cave: CaveInputs,
@@ -239,6 +244,8 @@ def _merge_regional(toponyms: list[dict], candidates, cave: CaveInputs,
             row = min(existing, key=lambda t: t["distance_m"] if t["distance_m"] is not None else 1e12)
             if _REGIONAL_RANK.get(cand.source, 9) < _REGIONAL_RANK.get(row["source"], 9):
                 row["source"] = cand.source
+                if cand.extent is not None:
+                    row["vrsta"] = cand.vrsta or row["vrsta"]
             row["support"] = row.get("support") or cand.support
             row["extent"] = row.get("extent") or extent
             for other in existing:
@@ -342,7 +349,7 @@ def cache_inputs(cave: CaveInputs, settings, choice=None, neighbours=None) -> di
     data_dir = Path(settings.geo_data_dir)
     neighbours_key = sorted([round(x), round(y), lok] for x, y, lok in neighbours or [])
     stamp = {}
-    for name in ("rgi_named_places.gpkg", "naselja.gpkg", "otoci.gpkg"):
+    for name in ("rgi_named_places.gpkg", "naselja.gpkg", "otoci.gpkg", "zasticena_podrucja.gpkg"):
         path = data_dir / name
         stamp[name] = int(path.stat().st_mtime) if path.exists() else None
     return {

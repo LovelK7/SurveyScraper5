@@ -32,6 +32,7 @@ function geoDist(m) {
 function geoWhere(t) {
   if (t.tier === 3) {
     if (t.source === "otok") return "objekt je na otoku";
+    if (t.source === "zasticeno-podrucje") return "objekt je unutar granice";
     if (t.source === "sb-susjedi") return `${t.support} susjednih u SB-u`;
     return t.distance_m === null ? "" : `točka imena ${geoDist(t.distance_m)}`;
   }

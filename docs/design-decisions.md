@@ -2469,10 +2469,22 @@ of the server.
 - **D8 changes no OSZ today.** 28 SB caves are on islands (Krk 24, Cres 4), and
   all 28 already have the island in their SB Lokalitet.
 - **SB neighbours:** SB 1220 gets Risnjak 2/17 and Snježnik 2/17.
-- **(b) protected areas is not built yet.** The candidate source is
-  `services.bioportal.hr/wfs`, layer `dzzpnpis:zasticeno_podrucje_poligoni`:
-  331 polygons in EPSG:3765, marked "Javno dostupno", with `kategorija_zastite`
-  and `naziv_akt`. It is waiting for the user's OK.
+- **(b) Protected areas come from Bioportal** (user's OK, 2026-12-01).
+  - Source: `services.bioportal.hr/wfs`, layer
+    `dzzpnpis:zasticeno_podrucje_poligoni`: 331 polygons in EPSG:3765, marked
+    "Javno dostupno".
+  - Kept: national, nature and regional parks and značajni krajobrazi that
+    are active and public. That is 103 areas, saved as
+    `zasticena_podrucja.gpkg`.
+  - Names: the short `naziv` in normal case ("ZAGORSKE GORE" → "Zagorske
+    gore", spaced hyphen → en dash), spelled as RGI spells it when RGI knows
+    the name.
+  - Several containing areas go smallest first (NP Sjeverni Velebit before PP
+    Velebit).
+  - Live: SB 244 → Velebit, SB 399 → Biokovo, SB 1416 → ZK Lisina. SB 1220
+    is correctly outside NP Risnjak.
+- **A neighbour's name must be within 75 km.** Without that cap, a
+  neighbour's token matched the island Zverinac, 143 km from SB 1416.
 
 **Sweep fixes to the finder's exclusion rules (T9).** 17 caves ran with no
 failures, and every one got its hillshade (4.7–7.2 s each).

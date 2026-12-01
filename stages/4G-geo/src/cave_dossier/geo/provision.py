@@ -105,6 +105,27 @@ def _build_islands(data_dir: Path) -> bool:
     return True
 
 
+def _fetch_protected(data_dir: Path) -> bool:
+    """zasticena_podrucja.gpkg - parks and značajni krajobrazi from the
+    Bioportal WFS, the second extent behind an automatic regional Lokalitet
+    (D8; source agreed with the user 2026-12-01)."""
+    from cave_dossier.geo.regional import PROTECTED_GPKG, fetch_protected_areas
+
+    if (data_dir / PROTECTED_GPKG).exists():
+        print(f"✓ {PROTECTED_GPKG} already present")
+        return True
+    try:
+        count = fetch_protected_areas(data_dir)
+    except ImportError as exc:
+        print(f"✗ {PROTECTED_GPKG} needs the [geo] extra ({exc.name} missing)")
+        return False
+    if count is None:
+        print(f"✗ {PROTECTED_GPKG}: Bioportal WFS not reachable (re-run later)")
+        return False
+    print(f"✓ {PROTECTED_GPKG} written ({count} zaštićenih područja, Bioportal)")
+    return True
+
+
 def fetch_data(settings: Settings, *, include_au: bool = True,
                dem_points: list[tuple[float, float]] | None = None) -> int:
     """Provision everything that is missing; returns a CLI exit code.
@@ -140,6 +161,7 @@ def fetch_data(settings: Settings, *, include_au: bool = True,
         print(f"with sidecars) into {data_dir / 'temp'} and re-run `geo fetch-data`.")
         ok = False
     ok = _build_islands(data_dir) and ok
+    ok = _fetch_protected(data_dir) and ok
     if dem_points is not None:
         ok = fetch_dem(settings, dem_points) and ok
     return 0 if ok else 99

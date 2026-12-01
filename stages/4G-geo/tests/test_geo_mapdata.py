@@ -436,3 +436,47 @@ def test_buildings_are_unsuitable_but_islets_are_not():
     assert unsuitable_reason("otočić, školj, škoj, školjić, škojić") is None
     assert unsuitable_reason("pastirska kuća, katun, stan, torovi, zagradi, busača, pojata, pusta, struga") is None
     assert unsuitable_reason("arheološko nalazište, ruševina, iskopina") is None   # gradine stay
+
+
+# ── protected areas (T11 b) ──────────────────────────────────────────
+def test_area_names_read_like_croatian():
+    from cave_dossier.geo.regional import area_name
+
+    assert area_name("RISNJAK") == "Risnjak"
+    assert area_name("ZAGORSKE GORE") == "Zagorske gore"
+    assert area_name("ŽUMBERAK - SAMOBORSKO GORJE") == "Žumberak – Samoborsko gorje"   # en dash
+    assert area_name("KANJON CETINE") == "Kanjon Cetine"
+    assert area_name("", "Planina Biokovo") == "Planina Biokovo"
+
+
+def test_protected_areas_join_the_automatic_lokalitet(tmp_path):
+    gpd = pytest.importorskip("geopandas")
+    from shapely.geometry import box
+    from cave_dossier.geo.locality import auto_lokalitet_names
+    from cave_dossier.geo.regional import PROTECTED_GPKG, RegionalLookup, build_islands
+
+    _regional_data(tmp_path)
+    build_islands(tmp_path)
+    big = box(X0 - 50_000, Y0 - 50_000, X0 + 50_000, Y0 + 50_000)
+    small = box(X0 - 3500, Y0 - 3000, X0 - 1000, Y0 + 3000)
+    gpd.GeoDataFrame({"name": ["Velebit", "Sjeverni Velebit"], "kategorija": ["Park prirode", "Nacionalni park"],
+                      "naziv_akt": ["", ""], "area": [big.area, small.area]},
+                     geometry=[big, small], crs="EPSG:3765").to_file(tmp_path / PROTECTED_GPKG, driver="GPKG")
+    look = RegionalLookup(tmp_path)
+    areas = look.protected_areas(X0 - 2500, Y0 + 1500)
+    assert [a.name for a in areas] == ["Sjeverni Velebit", "Velebit"]       # smallest first
+    assert all(a.extent_backed and a.vrsta == a.vrsta.lower() for a in areas)
+    # RGI's own spelling wins: the regional point is called "Velebit" there too.
+    assert look.extent_names(X0 - 2500, Y0 + 1500) == ["Testotok", "Sjeverni Velebit", "Velebit"]
+    assert look.extent_names(X0 + 15_000, Y0) == ["Velebit"]                # mainland, in the big park
+    assert auto_lokalitet_names(HITS[:2], look.extent_names(X0 + 15_000, Y0)) == ["Vodeni dolac", "Velebit"]
+
+
+def test_neighbour_names_far_away_are_ignored(tmp_path):
+    from cave_dossier.geo.regional import RegionalLookup
+
+    _regional_data(tmp_path)              # 'Velebit' point is 25 km off: kept
+    look = RegionalLookup(tmp_path)
+    assert [c.name for c in look.from_neighbours(X0, Y0, [(X0 + 500, Y0, "Velebit")])] == ["Velebit"]
+    far = look.from_neighbours(X0 + 100_000, Y0, [(X0 + 100_500, Y0, "Velebit")])
+    assert far == []                      # its only 'Velebit' point is ~100 km away

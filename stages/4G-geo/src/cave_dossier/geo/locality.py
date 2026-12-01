@@ -178,16 +178,19 @@ def pick_auto_lokalitet(hits: list[NamedPlaceHit]) -> NamedPlaceHit | None:
     return None
 
 
-def auto_lokalitet_names(hits: list[NamedPlaceHit], island: str | None = None) -> list[str]:
+def auto_lokalitet_names(hits: list[NamedPlaceHit], regional=None) -> list[str]:
     """The automatic Lokalitet, small -> regional: the closest topographic
-    name (pick_auto_lokalitet), then - D8, user 2026-12-01 - a regional name
-    only when an extent backs it: the island the cave is on."""
+    name (pick_auto_lokalitet), then - D8, user 2026-12-01 - regional names
+    only when an extent backs them: the island the cave is on, the protected
+    areas containing it (``regional``: a name or a list, smallest first)."""
     names: list[str] = []
     hit = pick_auto_lokalitet(hits)
     if hit is not None:
         names.append(hit.geografskoime)
-    if island and all(normalize_for_matching(island) != normalize_for_matching(n) for n in names):
-        names.append(island)
+    extra = [regional] if isinstance(regional, str) else list(regional or [])
+    for name in extra:
+        if name and all(normalize_for_matching(name) != normalize_for_matching(n) for n in names):
+            names.append(name)
     return names
 
 
@@ -265,11 +268,10 @@ class LocalityFinder:
 
         nearby_naselja = self._nearby_naselja(x_htrs, y_htrs, admin.naselje, hits)
         self._resolve_najblize_mjesto(finding, sb_najblize_mjesto, admin.naselje, nearby_naselja)
-        island = None
+        regional: list[str] = []
         if not sb_lokalitet and self.regional_lookup is not None:
-            found = self.regional_lookup.island(x_htrs, y_htrs)
-            island = found.name if found is not None else None
-        self._resolve_lokalitet(finding, sb_lokalitet, hits, nearby_naselja, island)
+            regional = self.regional_lookup.extent_names(x_htrs, y_htrs)
+        self._resolve_lokalitet(finding, sb_lokalitet, hits, nearby_naselja, regional)
         return finding
 
     # ── internals ────────────────────────────────────────────────────
@@ -340,7 +342,7 @@ class LocalityFinder:
         sb_value: str | None,
         hits: list[NamedPlaceHit],
         nearby_naselja: list[str],
-        island: str | None = None,
+        regional: list[str] | None = None,
     ) -> None:
         if sb_value:
             finding.lokalitet = sb_value
@@ -354,7 +356,7 @@ class LocalityFinder:
                         "polju 'Najbliže mjesto'. SB vrijednost je zadržana."
                     )
             return
-        names = auto_lokalitet_names(hits, island)  # hits arrive distance-sorted
+        names = auto_lokalitet_names(hits, regional)  # hits arrive distance-sorted
         if not names:
             return
         finding.lokalitet = ", ".join(names)
@@ -367,8 +369,9 @@ class LocalityFinder:
                 if hit.distance_m is not None
                 else f"Lokalitet iz RGI: {hit.geografskoime!r}."
             )
-        if island:
-            finding.notes.append(f"Lokalitet: objekt je na otoku {island!r} (DGU granice + RGI).")
+        if regional:
+            finding.notes.append("Lokalitet: objekt je unutar " + ", ".join(repr(n) for n in regional)
+                                 + " (otok / zaštićeno područje).")
 
 
 def _split_locality(text: str) -> list[str]:

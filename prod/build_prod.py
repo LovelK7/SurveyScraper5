@@ -125,6 +125,7 @@ GEO_ITEMS = [
     "zupanije.gpkg",
     "rgi_named_places.gpkg",
     "otoci.gpkg",
+    "zasticena_podrucja.gpkg",
     "el_cov_index.gml",
     "dem",
 ]

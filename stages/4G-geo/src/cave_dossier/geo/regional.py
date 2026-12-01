@@ -8,8 +8,12 @@ a. **The island the cave is on** — extent-backed. ``otoci.gpkg`` holds the
    land masses of the DGU naselja polygons (they follow the coastline:
    Krk's comes out at 406.7 km², the real island ~405) that contain an RGI
    ``otok`` point, named by it. Built once by ``geo fetch-data``.
-b. A protected area containing the cave — extent-backed; source still to be
-   confirmed with the user (brief §5.5 b), not built.
+b. **A protected area containing the cave** — extent-backed. National,
+   nature and regional parks and značajni krajobrazi from the Bioportal WFS
+   (``dzzpnpis:zasticeno_podrucje_poligoni``, EPSG:3765, "Javno dostupno";
+   user's OK 2026-12-01), saved as ``zasticena_podrucja.gpkg`` by
+   ``geo fetch-data``. The name is the area's short ``naziv`` ("RISNJAK"),
+   spelled as RGI spells it when RGI knows it ("Risnjak").
 c. **SB's neighbouring caves** — caves within ``NEIGHBOUR_RADIUS_M`` whose
    Lokalitet holds a token matching a regional RGI name; offered with the
    count, never auto-picked (D9).
@@ -31,7 +35,23 @@ from cave_dossier.geo.scale_tiers import REGIONAL_TYPE_NAMES
 from cave_dossier.geo.toponym_matcher import fuzzy_best_match, normalize_for_matching
 
 ISLANDS_GPKG = "otoci.gpkg"
+PROTECTED_GPKG = "zasticena_podrucja.gpkg"
+PROTECTED_WFS = "https://services.bioportal.hr/wfs"
+PROTECTED_LAYER = "dzzpnpis:zasticeno_podrucje_poligoni"
+# Categories that name a region a cave can be "in". Spomenici, park-šume,
+# rezervati and the like are points of interest, not regions.
+PROTECTED_CATEGORIES = ("Nacionalni park", "Park prirode", "Regionalni park", "Značajni krajobraz")
+# Lower-cased inside a name built from the WFS's upper-case `naziv`
+# ("KANJON CETINE" -> "Kanjon Cetine", "ZAGORSKE GORE" -> "Zagorske gore").
+_COMMON_WORDS = frozenset({"gora", "gore", "gorje", "jezero", "jezera", "polje", "otočje", "rit",
+                           "kanjon", "šuma", "dolina", "draga", "vrela", "vrelo", "izvor",
+                           "rijeke", "rijeka", "otok", "otoka", "i", "s", "sa", "u", "na",
+                           "dio", "zaljev", "uvala", "park", "slap", "slapovi", "spilja", "jama"})
 NEIGHBOUR_RADIUS_M = 3_000.0
+# A neighbour's token counts only for a regional name whose RGI label point
+# lies within this: half of Velebit's ~145 km. Without it a neighbour's
+# "Zvirinac"-like token matched the island Zverinac 143 km off (SB 1416).
+NEIGHBOUR_NAME_MAX_M = 75_000.0
 REGIONAL_RADIUS_M = 30_000.0
 # How many of the nearest regional points (d) are offered.
 NEAREST_REGIONAL = 5
@@ -58,7 +78,7 @@ class RegionalCandidate:
 
     @property
     def extent_backed(self) -> bool:
-        return self.source == "otok"
+        return self.source in ("otok", "zasticeno-podrucje")
 
 
 class RegionalLookup:
@@ -67,6 +87,7 @@ class RegionalLookup:
     def __init__(self, data_dir: Path | None) -> None:
         self.data_dir = Path(data_dir) if data_dir is not None else None
         self._islands = None
+        self._protected = None
         self._regional = None
 
     # (a) ─────────────────────────────────────────────────────────────
@@ -86,6 +107,44 @@ class RegionalLookup:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Island lookup failed: %s", exc)
             return None
+
+    # (b) ─────────────────────────────────────────────────────────────
+    def protected_areas(self, x: float, y: float) -> list[RegionalCandidate]:
+        """Every regional protected area containing the point, smallest
+        first (small -> regional, D3): NP Sjeverni Velebit before PP Velebit."""
+        gdf = self._load("_protected", PROTECTED_GPKG)
+        if gdf is None:
+            return []
+        try:
+            from shapely.geometry import Point
+
+            hit = gdf[gdf.contains(Point(x, y))]
+            out = []
+            for _, row in hit.sort_values("area").iterrows():
+                out.append(RegionalCandidate(
+                    name=self._rgi_spelling(str(row["name"])), source="zasticeno-podrucje",
+                    vrsta=str(row["kategorija"]).lower(), extent=row.geometry))
+            return out
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Protected-area lookup failed: %s", exc)
+            return []
+
+    def extent_names(self, x: float, y: float) -> list[str]:
+        """The extent-backed regional names for the automatic Lokalitet (D8):
+        the island, then the protected areas, smallest first."""
+        names: list[str] = []
+        island = self.island(x, y)
+        if island is not None:
+            names.append(island.name)
+        for area in self.protected_areas(x, y):
+            if all(normalize_for_matching(area.name) != normalize_for_matching(n) for n in names):
+                names.append(area.name)
+        return names
+
+    def _rgi_spelling(self, name: str) -> str:
+        names = self._regional_names()
+        match = fuzzy_best_match(name, names, score_cutoff=_TOKEN_CUTOFF) if names else None
+        return match[0] if match is not None else name
 
     # (d) ─────────────────────────────────────────────────────────────
     def nearest_regional(self, x: float, y: float, *, limit: int = NEAREST_REGIONAL,
@@ -145,6 +204,8 @@ class RegionalLookup:
             if point is not None:
                 cand.vrsta, cand.x, cand.y = point
                 cand.distance_m = math.hypot(cand.x - x, cand.y - y)
+                if cand.distance_m > NEIGHBOUR_NAME_MAX_M:
+                    continue
             out.append(cand)
         return out
 
@@ -232,6 +293,50 @@ def build_islands(data_dir: Path) -> int | None:
     islands = gpd.GeoDataFrame(rows, geometry="geometry", crs="EPSG:3765")
     islands.to_file(data_dir / ISLANDS_GPKG, driver="GPKG")
     return len(islands)
+
+
+def fetch_protected_areas(data_dir: Path, timeout_s: float = 120.0) -> int | None:
+    """Write ``zasticena_podrucja.gpkg`` from the Bioportal WFS (the regional
+    categories only, active and public); the count, or None on failure."""
+    import geopandas as gpd
+    import requests
+
+    params = {"service": "WFS", "version": "2.0.0", "request": "GetFeature",
+              "typeNames": PROTECTED_LAYER, "outputFormat": "application/json",
+              "propertyName": "naziv,naziv_akt,kategorija_zastite,status_zp,javni_podatak,povrsina,geom"}
+    try:
+        resp = requests.get(PROTECTED_WFS, params=params, timeout=timeout_s)
+        resp.raise_for_status()
+        features = resp.json().get("features") or []
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("Protected-area WFS failed: %s", exc)
+        return None
+    if not features:
+        return None
+    gdf = gpd.GeoDataFrame.from_features(features, crs="EPSG:3765")
+    keep = (gdf["kategorija_zastite"].isin(PROTECTED_CATEGORIES)
+            & (gdf["status_zp"].fillna(1) == 1) & (gdf["javni_podatak"].fillna(1) == 1))
+    gdf = gdf[keep & gdf.geometry.notna()].copy()
+    gdf["name"] = [area_name(n, a) for n, a in zip(gdf["naziv"], gdf["naziv_akt"])]
+    gdf["kategorija"] = gdf["kategorija_zastite"]
+    gdf["area"] = gdf.geometry.area
+    gdf["geometry"] = gdf.geometry.buffer(0).simplify(_OUTLINE_SIMPLIFY_M)
+    gdf = gdf[["name", "kategorija", "naziv_akt", "area", "geometry"]]
+    gdf.to_file(data_dir / PROTECTED_GPKG, driver="GPKG")
+    return len(gdf)
+
+
+def area_name(naziv, naziv_akt=None) -> str:
+    """A protected area's short name in normal case: the WFS's upper-case
+    ``naziv`` ("ZAGORSKE GORE" -> "Zagorske gore"); its act name as fallback."""
+    raw = str(naziv or "").strip() or str(naziv_akt or "").strip()
+    words = raw.replace("–", "-").split()
+    out = []
+    for i, word in enumerate(words):
+        low = word.lower()
+        out.append(low if i and low in _COMMON_WORDS else low[:1].upper() + low[1:])
+    # Croatian text takes the en dash between spaced words ("Mura – Drava").
+    return " ".join(out).replace(" - ", " – ")
 
 
 def _tokens(text: str) -> list[str]:
