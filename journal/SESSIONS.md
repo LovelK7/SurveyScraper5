@@ -12,6 +12,41 @@ numbers through the mapping in
 
 ---
 
+### 2026-12-01 — 4G locality map: plan, then T1–T4 (agent) ✅
+
+- **Did:** The user asked for a map in the 4G tab. Plan written as
+  [4G project 0001](../stages/4G-geo/projects/0001-locality-map/brief.md); the user settled D1–D9 (operator's
+  choice > SB > auto, kept in `lokalitet-objekt.json`; small → regional; TK25 only; DMV for all SB caves;
+  automatic regional name only when an island/park extent backs it; SB neighbours as suggestions).
+  Then built T1–T4:
+  - **T1:** `geo/mapdata.py` + `geo/scale_tiers.py` + `cavedossier geo map <broj>`. `NamedPlaceHit`
+    keeps its x/y, `RGIClient.query_nearby` takes a radius, and `LocalityFinder.locate` takes pre-fetched
+    hits, so the map asks RGI once at 5 km and the finder still decides on the 2 km subset.
+    `unsuitable_reason` and `pick_auto_lokalitet` were factored out of the finder.
+  - **T2:** `geo/hillshade.py`, a per-cave window ±4 km, seams mosaicked, 3857 at 8 m/px, black-with-alpha
+    PNG via the stdlib.
+  - **T3:** `fetch-data` fetches the DMV tiles under every SB cave (`--no-dem`); `gui/geo_status.py` +
+    `GET geo-status`.
+  - **T4:** app.js `TOP_GROUPS` became a registry; the 4G panel is *Jednokratno – Preuzmi geo podatke* with
+    four chips.
+- **Result:** On SB 1220 the map data matches SB's "Risnjak" to the regional RGI name and auto-picks Cajtige
+  (752 m). The panel was checked in the real dashboard: folded with four green chips, and opening by itself
+  with `✗ RGI toponimi` when the gpkg was moved aside. `fetch-data` fetched 13 new tiles (19 in all) in
+  22 s. 1117 tests green, doctor 0 fail. The map page itself (T5–T7) is not built yet.
+- **Learned:**
+  - RGI has no extents. It has one WFS feature type of points, and Velebit, Ćićarija and Biokovo are one
+    point each. That is why Lokalitet works by scale tier from `vrstaobiljezja`, matched as the whole value.
+  - Named forests, as tier 2, flooded the list (32 of 44 names), so they are tier 1.
+  - The DMV's 20 m grid has ~500 m block seams and TIN facets in the raw data. They are smoothed
+    (σ ≈ 28 m) before shading. One 315° light read far better over TK25 than a multidirectional shade.
+  - DGU stamps a faint "GEOPORTAL" watermark on TK25 WMS images.
+  - The DMV for all SB caves is 19 tiles, about 650 MB, not the 6 guessed.
+  - `provision._copy_from_crospeleo` crashed on `None` in prod (no sibling repo). Fixed.
+  - A parallel session was committing 3N work, so this session's commits name their files.
+- **Next:** T11 (regional names: islands from `naselja` land masses, the protected-area source checked
+  with the user first) ∥ T5 (vendor Leaflet 1.9.4, server endpoints), then T6, the map UI. Check whether
+  DGU's WMTS is free of the watermark.
+
 ### 2026-11-29 — 3N cross-sections: beside the cut, with cSurvey's own marker (agent) ✅
 
 - **Did:** new KORAK 2 step `stages/3N-nacrt/production/tools/xsections.py`, run first in `fix_imported_linetypes.py` (postimport `xsections`, default on). Per `<crosssection>`: the sketch and its sign move together along TopoDroid's drawn cut line, past the sign's end, until clear of walls, shots, splays and already-placed sections (both ends tried, shorter push wins). In the plan the dashed `xsection … -id <name>` line becomes a native `cItemPlanCrossSectionMarker` (type 29, `planmarker` index, `markerposition`/`plandelta`/`left`/`right` from the drawn line and the walls). `wall_orient.borders_items(sections=False)` keeps section strokes out of the wall merge, orientation and cave area. `xsections.py` added to the kit list (`prod/build_csx_kit.py`) and to theme_round's cache inputs. 11 tests in `tests/test_xsections.py`; docs: tools README section, protocol step 4, 3N README, decision record.
