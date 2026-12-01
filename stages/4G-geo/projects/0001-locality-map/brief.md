@@ -2,8 +2,8 @@
 
 - **ID:** 0001-locality-map
 - **Status:** `validation` (plan 2026-12-01; D1–D9 settled the same day; **T1–T9 and T11 a/c/d built
-  the same day**. Open: T11 b, waiting for the user's OK on the Bioportal source; the user's look at 3
-  caves in the dashboard; `/publish`)
+  the same day**; T11 b after the user's OK, same evening; the user tried the map and saved a choice on
+  SB 357. Open: `/publish`, and the backlog items)
 - **Owner:** both
 - **Opened:** 2026-12-01 · **Closed:** —
 - **Read first:** [CLAUDE.md](../../../../CLAUDE.md), [4G README](../../README.md),

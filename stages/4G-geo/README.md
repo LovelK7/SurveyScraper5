@@ -48,12 +48,13 @@ cave chosen, the map follows.
   - *mikro* (vrh, dolac, uvala…): within 2 km, with distance and direction;
   - *lokalno* (dio planine, brdo, draga…): within 5 km;
   - *regionalno* (planina, otok, polje u kršu…): offered for a reason, not a
-    distance. The reasons are the island the cave is on, the Lokalitet of SB
-    caves within 3 km, or the nearest regional RGI points within 30 km.
+    distance. The reasons are the island the cave is on, a park or značajni
+    krajobraz whose boundary contains it (Bioportal), the Lokalitet of SB caves
+    within 3 km, or the nearest regional RGI points within 30 km.
 - **What goes into Lokalitet.** The operator's saved choice
   (`lokalitet-objekt.json` in the cave's `SB_` folder) beats SB, and SB beats
   the automatic pick. The automatic pick is the closest suitable mikro name
-  within 1.5 km, plus the island when the cave is on one. Names are written
+  within 1.5 km, plus the island and the protected areas containing the cave. Names are written
   from small to regional, e.g. `Vodeni dolac, Crni kuk, Velebit`.
   - SB is never written. A choice that differs from SB becomes a correction row
     in `dopune-sb.csv` at the next *Pripremi OSZ*. Until then the work graph
@@ -72,6 +73,8 @@ cave chosen, the map follows.
 - the RGI gazetteer;
 - `otoci.gpkg`, the island land masses: the union of the naselja polygons,
   named by RGI's `otok` points;
+- `zasticena_podrucja.gpkg`: parks and značajni krajobrazi from the Bioportal
+  WFS;
 - the DEM tiles under every SB cave with coordinates (19 tiles, about 650 MB,
   in December 2026). A cave outside them still gets its tile lazily, on first
   use.
@@ -101,7 +104,8 @@ It is not the OSZ builder's private helper.
 ## Where things are
 
 - Code: [`src/cave_dossier/geo/`](src/cave_dossier/geo/). The map's data is in
-  `mapdata.py`, `scale_tiers.py`, `regional.py` and `hillshade.py`, and the
+  `mapdata.py`, `scale_tiers.py`, `regional.py` (islands, protected areas,
+  SB neighbours) and `hillshade.py`, and the
   saved choice in `locality_choice.py`. The page is
   [`gui/static/geomap.js`](../0P-platform/src/cave_dossier/gui/static/geomap.js),
   with Leaflet 1.9.4 vendored beside it. The panel's status is
