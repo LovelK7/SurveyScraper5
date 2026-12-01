@@ -1011,3 +1011,53 @@ def test_csurvey_status_feeds_the_3n_setup_panel(server, monkeypatch, tmp_path):
     script.write_text("raise SystemExit('pukla')\n")
     assert _call(base, "/api/csurvey-status")[1]["settings"] == "bad"      # cached
     assert _call(base, "/api/csurvey-status?refresh=1") == (200, {})
+
+
+def test_geo_status_feeds_the_4g_setup_panel(tmp_path, monkeypatch):
+    # The 4G 'JEDNOKRATNO' panel's chips: file checks under geo.data_dir and
+    # find_spec for the [geo] extra — states for nothing, a partial and a
+    # full provisioning.
+    from cave_dossier.gui import geo_status
+
+    monkeypatch.setattr(geo_status, "_has", lambda module: True)
+    assert geo_status.status(None) == {"extra": "ok", "admin": "missing", "rgi": "missing",
+                                       "dem": "no-index", "dem_tiles": 0}
+    for name in ("naselja.gpkg", "jls.gpkg"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "el_cov_index.gml").write_bytes(b"")
+    partial = geo_status.status(tmp_path)
+    assert partial["admin"] == "missing" and partial["dem"] == "none"
+    (tmp_path / "zupanije.gpkg").write_bytes(b"")
+    (tmp_path / "rgi_named_places.gpkg").write_bytes(b"")
+    (tmp_path / "dem").mkdir()
+    for n in (1, 2):
+        (tmp_path / "dem" / f"RH_ELEV_{n}.tif").write_bytes(b"")
+    assert geo_status.status(tmp_path) == {"extra": "ok", "admin": "ok", "rgi": "ok",
+                                           "dem": "ok", "dem_tiles": 2}
+    monkeypatch.setattr(geo_status, "_has", lambda module: module != "rasterio")
+    assert geo_status.status(tmp_path)["extra"] == "missing"
+
+
+def test_geo_status_endpoint(server):
+    base, _, _ = server
+    status, body = _call(base, "/api/geo-status")
+    assert status == 200 and set(body) == {"extra", "admin", "rgi", "dem", "dem_tiles"}
+
+
+def test_top_panels_match_their_catalog_groups():
+    """A folded panel is found by its catalog group name (app.js TOP_GROUPS):
+    a renamed group would silently drop its actions back into the plain list,
+    and a panel's status endpoint must be one the server answers."""
+    import re
+
+    app_js = (Path(catalog.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
+    block = app_js[app_js.index("const TOP_GROUPS = {"):]
+    block = block[:block.index("\n};")]
+    groups = dict(re.findall(r'^  "([^"]+)": \{ kind: "([^"]+)"', block, flags=re.M))
+    assert groups == {"cSurvey – instalacija i postavke": "setup",
+                      "Jednokratno – Preuzmi geo podatke": "geo",
+                      "Dijagnostika": "diag"}
+    by_id = {a.id: a for a in catalog.ACTIONS}
+    assert by_id["geo-fetch"].group == "Jednokratno – Preuzmi geo podatke"
+    assert by_id["3n-k0-ngen"].group == "cSurvey – instalacija i postavke"
+    assert set(re.findall(r'status: "([^"]+)"', block)) == {"csurvey-status", "geo-status"}

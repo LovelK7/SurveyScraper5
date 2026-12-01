@@ -270,10 +270,14 @@ ACTIONS: tuple[Action, ...] = (
            "Kota ulaza iz DGU DMV rastera nasuprot Z iz SB-a.",
            "cli", ("geo", "kota", "{broj}"), options=(OFFLINE,)),
     Action("geo-fetch", "4G", "Preuzmi geo podatke",
-           "Jednokratno: granice (GeoPackage) + RGI gazeteer u data/geo.",
+           "Jednom po računalu: granice (GeoPackage), RGI toponimi i DMV pločice "
+           "pod svim objektima iz SB-a (≈ 650 MB) u data/geo. Poslije toga lokalitet, "
+           "kota i karta rade i bez mreže.",
            "cli", ("geo", "fetch-data"),
-           options=(Option("--no-inspire-au", "Preskoči INSPIRE AU (~209 MB)"),),
-           writes="preuzima velike datoteke u data/geo", group="Jednokratno"),
+           options=(Option("--no-inspire-au", "Preskoči INSPIRE AU (~209 MB)"),
+                    Option("--no-dem", "Preskoči DMV pločice")),
+           writes="preuzima velike datoteke u data/geo",
+           group="Jednokratno – Preuzmi geo podatke"),
     # ── 4I — isječak ─────────────────────────────────────────────────
     Action("karta", "4I", "Isječak karte (georef.hr)",
            "Stvara točku na georef.hr i sprema isječak karte + zapis.",

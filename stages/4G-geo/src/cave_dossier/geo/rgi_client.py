@@ -51,12 +51,15 @@ class RGIClient:
         # the finding so the operator knows the hits may lag the registry).
         self.used_offline_fallback = False
 
-    def query_nearby(self, x_htrs: float, y_htrs: float) -> list[NamedPlaceHit]:
-        """NamedPlaceHits within radius_m, closest first; [] on any failure."""
+    def query_nearby(self, x_htrs: float, y_htrs: float,
+                     radius_m: float | None = None) -> list[NamedPlaceHit]:
+        """NamedPlaceHits within ``radius_m`` (default: the configured
+        radius), closest first; [] on any failure."""
         self.used_offline_fallback = False
-        hits = None if self.config.offline else self._query_wfs(x_htrs, y_htrs)
+        radius = float(radius_m) if radius_m is not None else self.config.radius_m
+        hits = None if self.config.offline else self._query_wfs(x_htrs, y_htrs, radius)
         if hits is None:
-            hits = self._query_offline(x_htrs, y_htrs)
+            hits = self._query_offline(x_htrs, y_htrs, radius)
             if hits:
                 self.used_offline_fallback = True
         hits = hits or []
@@ -64,7 +67,8 @@ class RGIClient:
         return hits
 
     # ── live WFS ─────────────────────────────────────────────────────
-    def _query_wfs(self, x: float, y: float) -> list[NamedPlaceHit] | None:
+    def _query_wfs(self, x: float, y: float,
+                   radius_m: float | None = None) -> list[NamedPlaceHit] | None:
         """Hits from the live WFS, or None when the service was unreachable
         (the one case the offline fallback should cover — a parse problem on
         a *successful* response is not improved by stale local data)."""
@@ -76,7 +80,7 @@ class RGIClient:
         try:
             resp = requests.get(
                 self.config.endpoint,
-                params=self._build_params(x, y),
+                params=self._build_params(x, y, radius_m),
                 timeout=self.config.timeout_s,
             )
             resp.raise_for_status()
@@ -94,14 +98,16 @@ class RGIClient:
             logger.warning("RGI WFS response parse error: %s", exc)
             return []
 
-    def _build_params(self, x: float, y: float) -> dict[str, str]:
+    def _build_params(self, x: float, y: float,
+                      radius_m: float | None = None) -> dict[str, str]:
+        radius = radius_m if radius_m is not None else self.config.radius_m
         return {
             "service": "WFS",
             "version": "2.0.0",
             "request": "GetFeature",
             "typeNames": "wfshr:nippimenovanomjesto",
             "outputFormat": "application/json",
-            "CQL_FILTER": f"DWITHIN(geom, POINT({x} {y}), {self.config.radius_m:.0f}, meters)",
+            "CQL_FILTER": f"DWITHIN(geom, POINT({x} {y}), {radius:.0f}, meters)",
         }
 
     def _parse_response(
@@ -114,10 +120,12 @@ class RGIClient:
             geom = feature.get("geometry") or {}
             coords = geom.get("coordinates")
             distance_m: float | None = None
+            px = py = None
             if coords and len(coords) >= 2:
                 # Geometry is HTRS96 (projected, metres) — Euclidean is accurate
-                dx = coords[0] - query_x
-                dy = coords[1] - query_y
+                px, py = float(coords[0]), float(coords[1])
+                dx = px - query_x
+                dy = py - query_y
                 distance_m = math.sqrt(dx * dx + dy * dy)
             hits.append(
                 NamedPlaceHit(
@@ -125,12 +133,15 @@ class RGIClient:
                     geografskoime=str(props.get("geografskoime") or ""),
                     vrstaobiljezja=props.get("vrstaobiljezja") or None,
                     distance_m=distance_m,
+                    x=px,
+                    y=py,
                 )
             )
         return hits
 
     # ── offline gpkg fallback ────────────────────────────────────────
-    def _query_offline(self, x: float, y: float) -> list[NamedPlaceHit]:
+    def _query_offline(self, x: float, y: float,
+                       radius_m: float | None = None) -> list[NamedPlaceHit]:
         gdf = self._load_offline()
         if gdf is None:
             return []
@@ -139,7 +150,7 @@ class RGIClient:
         except ImportError:
             return []
         try:
-            r = self.config.radius_m
+            r = radius_m if radius_m is not None else self.config.radius_m
             candidates = gdf.iloc[
                 list(gdf.sindex.intersection((x - r, y - r, x + r, y + r)))
             ]
@@ -155,6 +166,8 @@ class RGIClient:
                         geografskoime=str(row.get("geografskoime") or ""),
                         vrstaobiljezja=row.get("vrstaobiljezja") or None,
                         distance_m=distance,
+                        x=float(row.geometry.x),
+                        y=float(row.geometry.y),
                     )
                 )
             logger.info("RGI offline fallback answered with %d hits", len(hits))

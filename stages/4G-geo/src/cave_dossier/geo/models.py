@@ -19,6 +19,10 @@ class NamedPlaceHit(BaseModel):
     geografskoime: str
     vrstaobiljezja: str | None = None
     distance_m: float | None = None
+    # The point itself, EPSG:3765 (both query paths have it; the locality
+    # map needs it — 4G project 0001). Optional so older callers stay valid.
+    x: float | None = None
+    y: float | None = None
 
 
 class AdminPlacement(BaseModel):

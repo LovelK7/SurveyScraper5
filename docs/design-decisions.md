@@ -67,6 +67,7 @@ keeps the chronology.
 - [Gost: 3N for a survey that is not in SB (2026-11-25)](#gost-3n-for-a-survey-that-is-not-in-sb-2026-11-25)
 - [3N cross-sections: beside the cut, with cSurvey's own marker (2026-11-29)](#3n-cross-sections-beside-the-cut-with-csurveys-own-marker-2026-11-29)
 - [3N cSurvey start-up: NGen, from the dashboard (2026-12-01)](#3n-csurvey-start-up-ngen-from-the-dashboard-2026-12-01)
+- [4G locality map: a web map, Lokalitet by scale tier (2026-12-01)](#4g-locality-map-a-web-map-lokalitet-by-scale-tier-2026-12-01)
 
 ---
 
@@ -2368,3 +2369,78 @@ existing window to be reused instead.
     showing.
   - *Dijagnostika* became the same kind of folded panel, right below. Any
     stage's group named in `TOP_GROUPS` (app.js) is drawn this way.
+
+## 4G locality map: a web map, Lokalitet by scale tier (2026-12-01)
+
+The user asked for a map in the 4G tab: the entrance on a base map, the
+closest RGI toponyms, which of them went into Lokalitet, and a way to tick or
+untick them. The plan, its measurements and tasks T1–T11 are in the brief,
+[4G project 0001](../stages/4G-geo/projects/0001-locality-map/brief.md).
+T1–T4 were built the same day.
+
+**A dynamic map, not a static image** (measured 2026-12-01):
+
+- The finder's cold start costs the same either way: geopandas 1.4 s, the RGI
+  gpkg 1.75 s, the boundaries 1 s.
+- A static image would add matplotlib (2.1 s to import, 0.7 s to draw) plus a
+  base map fetched by the server. It would also have to be redrawn on every
+  tick.
+- The DGU TK WMS answers in EPSG:3857 (a 256 px tile in 0.42 s), so Leaflet's
+  stock WMS layer works without a custom CRS.
+
+**Decisions** (user, 2026-12-01):
+
+| # | Decision |
+|---|---|
+| D1 | Lokalitet precedence: **the operator's map choice > SB > RGI auto**. A choice that differs from SB is proposed in `dopune-sb.csv`; SB is never written |
+| D2 | The choice is kept in `lokalitet-objekt.json` in the cave's `SB_` folder |
+| D3 | Several names are written **from small to regional**, by distance within a tier |
+| D4 | Najbliže mjesto is not pickable on the map (geo-admin wins it, 2026-09-01) |
+| D5 | Base layer **DGU TK25** only, plus *Bez podloge* offline. No orthophoto, no OSM: DGU already sees the entrance through RGI and georef.hr |
+| D6 | An unsuitable name (naselje, chapel, road) may be ticked, with a warning |
+| D7 | `geo fetch-data` also fetches the DMV tiles under every SB cave (`--no-dem` skips) |
+| D8 | The automatic Lokalitet appends a regional name **only when an extent backs it**: the island the cave is on, or a protected area containing it |
+| D9 | SB's neighbouring caves suggest regional names on the map, with a count; never picked automatically |
+
+**RGI has no extents, so scale comes from the type.**
+
+- Every RGI name is one point. The WFS has one feature type, with geometry
+  `gml:PointPropertyType` and no hierarchy field.
+- Velebit, Ćićarija, Biokovo and Gorski kotar are one label point each. So
+  distance ranks small features well and regional ones not at all.
+- `geo/scale_tiers.py` reads the tier from `vrstaobiljezja`, matching the
+  whole folded value (substrings collide: *gora* / *dio gore*, *polje* /
+  *polje u kršu*). The tiers are mikro (shown within 2 km), lokalno
+  (`dio planine`, `brdo`, `draga`…, within 5 km) and regionalno (`planina`,
+  `gora`, `polje u kršu`, `otok`, parks…).
+- **Named forests are mikro.** As lokalno they were 32 of SB 1220's 44 names
+  within 5 km.
+
+**The hillshade is made per cave, from the DMV, as black with alpha.**
+
+- A window ±4 km around the entrance is mosaicked across tile seams and
+  reprojected to EPSG:3857 at 8 m/px. Reading and shading a window takes
+  about 11 ms.
+- It is smoothed before shading (σ ≈ 28 m). The DMV's 20 m grid carries faint
+  ~500 m block seams and triangle facets, visible in the raw grid itself, which
+  a hillshade otherwise draws as a grid of lines.
+- **One light from 315°.** A multidirectional shade was tried first; over
+  TK25 it read washed out.
+- The PNG is written by the standard library, so no Pillow is needed.
+
+**DGU watermarks its WMS.** Every TK25 image, 256 px tiles included, carries a
+faint repeated "GEOPORTAL". The capabilities list no fees and no access
+constraints. It is accepted for now.
+
+**The DMV is bigger than planned.** 1,475 SB caves with coordinates need **19
+tiles, about 650 MB** (the plan guessed 6). Fetching them took 22 s here.
+
+**The one-time geo download is a folded panel**, the same kind as 3N's cSurvey
+setup. `TOP_GROUPS` in app.js became a registry (kind, stage, status
+endpoint, chips, hint). The chips come from `GET geo-status`, which checks
+files only and uses `find_spec` for the `[geo]` extra, in stdlib like the rest
+of the server.
+
+Found on the way: `provision._copy_from_crospeleo` called `.is_dir()` on
+`None` in prod, where there is no sibling repo. That would have crashed
+`fetch-data` on an operator's machine. Fixed.

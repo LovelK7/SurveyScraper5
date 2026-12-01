@@ -83,6 +83,15 @@ _NON_LOCALITY_VRSTA_KEYWORDS = (
     "spomenik",
 )
 
+# Why a keyword excludes a hit — the locality map (4G project 0001) shows it
+# beside an unsuitable name. Keys are the three categories above.
+_SETTLEMENT_KEYWORDS = ("naselje", "zasel")
+_SACRAL_KEYWORDS = ("kapel", "crkv", "samostan", "manastir", "katedral", "bazilik",
+                    "svetis", "zvonik", "spomenik")
+_REASON_SETTLEMENT = "naselje – ide u 'Najbliže mjesto'"
+_REASON_SACRAL = "sakralni ili spomen objekt"
+_REASON_INFRASTRUCTURE = "prometnica ili ugostiteljski objekt"
+
 logger = logging.getLogger(__name__)
 
 
@@ -93,10 +102,42 @@ def is_topographic_locality_feature(vrsta: str | None) -> bool:
     keep candidates we can't classify); ``False`` only on a substring match
     against ``_NON_LOCALITY_VRSTA_KEYWORDS`` (road, settlement, chapel, …).
     """
+    return unsuitable_reason(vrsta) is None
+
+
+def unsuitable_reason(vrsta: str | None) -> str | None:
+    """Why an RGI type does not belong in "Lokalitet" (Croatian, for the
+    operator), or None when it does."""
     if not vrsta:
-        return True
+        return None
     normalised = normalize_for_matching(vrsta)
-    return not any(kw in normalised for kw in _NON_LOCALITY_VRSTA_KEYWORDS)
+    matched = [kw for kw in _NON_LOCALITY_VRSTA_KEYWORDS if kw in normalised]
+    if not matched:
+        return None
+    if any(kw in _SETTLEMENT_KEYWORDS for kw in matched):
+        return _REASON_SETTLEMENT
+    if any(kw in _SACRAL_KEYWORDS for kw in matched):
+        return _REASON_SACRAL
+    return _REASON_INFRASTRUCTURE
+
+
+def pick_auto_lokalitet(hits: list[NamedPlaceHit]) -> NamedPlaceHit | None:
+    """The hit the finder would put in an empty Lokalitet: the closest
+    topographic one within ``_LOCALITY_APPEND_RADIUS_M`` (hits distance-sorted)."""
+    for hit in hits:
+        if not hit.geografskoime:
+            continue
+        if not is_topographic_locality_feature(hit.vrstaobiljezja):
+            continue
+        if hit.distance_m is not None and hit.distance_m > _LOCALITY_APPEND_RADIUS_M:
+            return None
+        return hit
+    return None
+
+
+def split_locality(text: str) -> list[str]:
+    """A Lokalitet value's tokens (comma / semicolon / slash separated)."""
+    return _split_locality(text)
 
 
 def build_finder(settings: Settings, *, offline: bool = False) -> "LocalityFinder":
@@ -130,7 +171,11 @@ class LocalityFinder:
         y_htrs: float,
         sb_lokalitet: str | None = None,
         sb_najblize_mjesto: str | None = None,
+        hits: list[NamedPlaceHit] | None = None,
     ) -> LocalityFinding:
+        """``hits``: an RGI answer the caller already has (the locality map
+        queries a wider radius once and passes the configured-radius subset),
+        so the finder does not ask RGI a second time."""
         finding = LocalityFinding()
 
         admin = self.admin_lookup.lookup(x_htrs, y_htrs)
@@ -143,7 +188,8 @@ class LocalityFinder:
         finding.zupanija = admin.zupanija
         finding.grad_opcina = admin.opcina
 
-        hits = self.rgi_client.query_nearby(x_htrs, y_htrs)
+        if hits is None:
+            hits = self.rgi_client.query_nearby(x_htrs, y_htrs)
         finding.rgi_hits = hits
         finding.rgi_offline_fallback = self.rgi_client.used_offline_fallback
         if finding.rgi_offline_fallback:
@@ -242,22 +288,17 @@ class LocalityFinder:
                         "polju 'Najbliže mjesto'. SB vrijednost je zadržana."
                     )
             return
-        for hit in hits:  # hits arrive distance-sorted
-            if not hit.geografskoime:
-                continue
-            if not is_topographic_locality_feature(hit.vrstaobiljezja):
-                continue
-            if hit.distance_m is not None and hit.distance_m > _LOCALITY_APPEND_RADIUS_M:
-                break
-            finding.lokalitet = hit.geografskoime
-            finding.lokalitet_source = "geo-rgi"
-            finding.notes.append(
-                f"Lokalitet iz RGI: {hit.geografskoime!r} "
-                f"({hit.vrstaobiljezja or 'bez vrste'}, {hit.distance_m:.0f} m)."
-                if hit.distance_m is not None
-                else f"Lokalitet iz RGI: {hit.geografskoime!r}."
-            )
+        hit = pick_auto_lokalitet(hits)  # hits arrive distance-sorted
+        if hit is None:
             return
+        finding.lokalitet = hit.geografskoime
+        finding.lokalitet_source = "geo-rgi"
+        finding.notes.append(
+            f"Lokalitet iz RGI: {hit.geografskoime!r} "
+            f"({hit.vrstaobiljezja or 'bez vrste'}, {hit.distance_m:.0f} m)."
+            if hit.distance_m is not None
+            else f"Lokalitet iz RGI: {hit.geografskoime!r}."
+        )
 
 
 def _split_locality(text: str) -> list[str]:

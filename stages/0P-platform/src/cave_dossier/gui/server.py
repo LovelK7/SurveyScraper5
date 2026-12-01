@@ -255,6 +255,15 @@ class App:
         self._csurvey_status = (now, data)
         return data
 
+    # ── 4G panel ────────────────────────────────────────────────────
+    def geo_status(self) -> dict:
+        """GET geo-status — the 4G 'JEDNOKRATNO' panel's chips. File checks
+        only (gui/geo_status.py), so it is not cached."""
+        from cave_dossier.gui import geo_status
+
+        settings = self.ws.settings
+        return geo_status.status(settings.geo_data_dir if settings else None)
+
     # ── photos ──────────────────────────────────────────────────────
     PHOTO_KINDS = {"photo", "photo_processed", "queued"}
 
@@ -545,6 +554,8 @@ def make_handler(app: App):
                     return app.layouts(query)
                 if head == "csurvey-status":
                     return app.csurvey_status(query)
+                if head == "geo-status":
+                    return app.geo_status()
                 if head == "mapping-catalog" or (head in ("mapping", "mapping-theme") and len(parts) == 2):
                     return app.mapping_api("GET", parts)
                 if head == "societies":

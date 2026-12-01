@@ -734,41 +734,59 @@ async function runRecipe(r, skip) {
 // Setting cSurvey up on this computer comes first, so its panel sits at the
 // top of 3N and opens by itself while something is missing; folded, its
 // chips still say what is done. Dijagnostika is folded the same way, never
-// at the end of the page (user, 2026-12-01).
-const TOP_GROUPS = { "cSurvey – instalacija i postavke": "setup", "Dijagnostika": "diag" };
-// [status key, {state: [chip class, text, needs attention?]}] – tools' csurvey_status.py
-const CS_CHIPS = [
+// at the end of the page (user, 2026-12-01). 4G's one-time geo download is
+// the same kind of panel (4G project 0001, T4).
+// [status key, {state: [chip class, text or (status => text), needs attention?]}]
+const CS_CHIPS = [   // 3N – tools' csurvey_status.py
   ["local", { ok: ["on", "✓ instaliran"], missing: ["bad", "✗ nije instaliran", true],
               old: ["warn", "↻ starija verzija – kopiraj ponovo", true] }],
   ["settings", { ok: ["on", "✓ postavke"], bad: ["warn", "✗ postavke nisu primijenjene", true] }],
   ["ngen", { da: ["on", "⚡ ubrzan"], ne: ["", "nije ubrzan", true],
              zastarjelo: ["warn", "⚡ ubrzanje zastarjelo", true] }],
 ];
+const GEO_CHIPS = [  // 4G – gui/geo_status.py
+  ["extra", { ok: ["on", "✓ geo paket"], missing: ["bad", "✗ geo paket nije instaliran", true] }],
+  ["admin", { ok: ["on", "✓ granice"], missing: ["bad", "✗ granice", true] }],
+  ["rgi", { ok: ["on", "✓ RGI toponimi"], missing: ["bad", "✗ RGI toponimi", true] }],
+  ["dem", { ok: ["on", st => `✓ DMV (${st.dem_tiles} pločica)`],
+            none: ["warn", "↓ DMV nije preuzet", true], "no-index": ["bad", "✗ DMV indeks", true] }],
+];
+// group name -> {kind (remembered open/closed), stage, status endpoint, chips, hint}
+const TOP_GROUPS = {
+  "cSurvey – instalacija i postavke": { kind: "setup", stage: "3N", status: "csurvey-status",
+                                        chips: CS_CHIPS, hint: "– postavi prije prvog nacrta" },
+  "Jednokratno – Preuzmi geo podatke": { kind: "geo", stage: "4G", status: "geo-status",
+                                         chips: GEO_CHIPS, hint: "– preuzmi prije prve karte" },
+  "Dijagnostika": { kind: "diag" },
+};
 
-function loadCsurveyStatus(refresh) {
-  S.csStatus = S.csStatus || {};
-  api("csurvey-status" + (refresh ? "?refresh=1" : ""))
-    .then(d => { S.csStatus = d || {}; if (S.tab === "3N") render(); })
+function loadPanelStatus(panel, refresh) {
+  S.panelStatus = S.panelStatus || {};
+  if (!S.panelStatus[panel.kind]) S.panelStatus[panel.kind] = {};
+  api(panel.status + (refresh ? "?refresh=1" : ""))
+    .then(d => { S.panelStatus[panel.kind] = d || {}; if (S.tab === panel.stage) render(); })
     .catch(() => {});
 }
 
-function csChips() {
-  const st = S.csStatus || {};
+function panelChips(panel) {
+  const st = (S.panelStatus || {})[panel.kind] || {};
   const chips = [];
   let attention = false;
-  for (const [key, states] of CS_CHIPS) {
+  for (const [key, states] of panel.chips || []) {
     const c = states[st[key]];
     if (!c) continue;
-    chips.push(h("span", { class: "chip" + (c[0] ? " " + c[0] : "") }, c[1]));
+    const text = typeof c[1] === "function" ? c[1](st) : c[1];
+    chips.push(h("span", { class: "chip" + (c[0] ? " " + c[0] : "") }, text));
     attention = attention || !!c[2];
   }
   return { chips, attention };
 }
 
 function topPanel(group, list) {
-  const kind = TOP_GROUPS[group];
-  if (kind === "setup" && S.csStatus === undefined) loadCsurveyStatus(false);
-  const { chips, attention } = kind === "setup" ? csChips() : { chips: [], attention: false };
+  const panel = TOP_GROUPS[group];
+  const kind = panel.kind;
+  if (panel.status && !((S.panelStatus || {})[kind])) loadPanelStatus(panel, false);
+  const { chips, attention } = panelChips(panel);
   const key = "cd.panel." + kind;
   // Open: what the user last chose; with nothing chosen, open only when
   // something needs doing. Something newly needing doing opens it again.
@@ -778,7 +796,7 @@ function topPanel(group, list) {
     h("summary", {},
       h("span", { class: "panel-title" }, group),
       chips.length ? h("span", { class: "chips" }, ...chips) : null,
-      kind === "setup" && attention ? h("span", { class: "muted" }, "– postavi prije prvog nacrta") : null),
+      panel.hint && attention ? h("span", { class: "muted" }, panel.hint) : null),
     h("div", { class: "grid" }, ...list.map(a => actionCard(a))));
   if (open) det.open = true;
   det.addEventListener("toggle", () => {
@@ -1693,7 +1711,9 @@ async function poll() {
 }
 
 function onJobDone(j) {
-  if (S.csStatus !== undefined) loadCsurveyStatus(true);   // a setup button may have changed it
+  // A setup button may have changed what a panel's chips say.
+  for (const panel of Object.values(TOP_GROUPS))
+    if (panel.status && (S.panelStatus || {})[panel.kind]) loadPanelStatus(panel, true);
   toast(`${j.title}: ${j.returncode === 0 || j.returncode === 1 ? "gotovo" : "završilo s kodom " + j.returncode}`, ![0, 1].includes(j.returncode));
   if (S.broj !== null) { S.dossier = null; S.predaja = null; loadCave(); }
 }

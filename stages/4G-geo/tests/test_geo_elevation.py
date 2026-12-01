@@ -221,3 +221,33 @@ def test_kota_nodata_rescued_from_neighbor_cell(tmp_path):
     finding = ElevationFinder(tmp_path, "DMV").kota(x_htrs, y_htrs)
     assert finding.elevation_m == 444
     assert any("najbliža valjana" in note for note in finding.notes)
+
+
+def test_tiles_for_points_downloads_each_needed_tile_once(tmp_path, monkeypatch):
+    """`geo fetch-data`'s DMV step (D7): every tile under any entrance, each
+    fetched once, tiles under no entrance left alone."""
+    pyproj = pytest.importorskip("pyproj")
+    import cave_dossier.geo.elevation as elevation_mod
+
+    to_htrs = pyproj.Transformer.from_crs("EPSG:3045", "EPSG:3765", always_xy=True)
+    (tmp_path / "el_cov_index.gml").write_bytes(_GML)
+    fetched: list[str] = []
+
+    def fake_download(url, target, timeout):
+        fetched.append(target.name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"tif")
+        return True
+
+    monkeypatch.setattr(elevation_mod, "_download", fake_download)
+    # Two entrances in RH_ELEV_7 (E 400–500 km, N 5000–5100 km), none in 8.
+    points = [to_htrs.transform(450_000, 5_050_000), to_htrs.transform(460_000, 5_060_000)]
+    notes: list[str] = []
+    needed, present = ElevationFinder(tmp_path, "DMV").tiles_for_points(points, notes)
+    assert needed == present == ["RH_ELEV_7.tif"]
+    assert fetched == ["RH_ELEV_7.tif"]
+    # Offline: nothing downloaded, the missing tile reported, not present.
+    (tmp_path / "dem" / "RH_ELEV_7.tif").unlink()
+    notes = []
+    needed, present = ElevationFinder(tmp_path, "DMV", offline=True).tiles_for_points(points, notes)
+    assert needed == ["RH_ELEV_7.tif"] and present == [] and notes

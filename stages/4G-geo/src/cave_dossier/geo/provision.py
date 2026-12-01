@@ -62,8 +62,34 @@ SHAPEFILE_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
-def fetch_data(settings: Settings, *, include_au: bool = True) -> int:
-    """Provision everything that is missing; returns a CLI exit code."""
+def fetch_dem(settings: Settings, points_htrs: list[tuple[float, float]]) -> bool:
+    """The DMV tiles covering every given entrance (D7, 2026-12-01): the
+    locality map's hillshade and `geo kota` then work offline on this
+    machine. Tiles already present are kept; True when all are present."""
+    from cave_dossier.geo.elevation import build_finder
+
+    if not points_htrs:
+        print("✓ DMV: nema objekata s koordinatama – ništa za preuzeti")
+        return True
+    notes: list[str] = []
+    needed, present = build_finder(settings).tiles_for_points(points_htrs, notes)
+    for note in notes:
+        print(f"  ! {note}")
+    if not needed:
+        print(f"✗ DMV: nijedna pločica ne pokriva {len(points_htrs)} objekata (indeks?)")
+        return False
+    mark = "✓" if len(present) == len(needed) else "✗"
+    print(f"{mark} DMV: {len(present)}/{len(needed)} pločica prisutno "
+          f"({len(points_htrs)} objekata s koordinatama, ~34 MB po pločici)")
+    return len(present) == len(needed)
+
+
+def fetch_data(settings: Settings, *, include_au: bool = True,
+               dem_points: list[tuple[float, float]] | None = None) -> int:
+    """Provision everything that is missing; returns a CLI exit code.
+
+    ``dem_points``: SB entrances whose DMV tiles to fetch too (None skips
+    the DMV step — `--no-dem`, or SB unreadable)."""
     data_dir = settings.geo_data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
 
@@ -92,12 +118,16 @@ def fetch_data(settings: Settings, *, include_au: bool = True) -> int:
         print("Fallback: download the DGU RPJ shapefiles (NA.shp / JLS.shp / ZU.shp")
         print(f"with sidecars) into {data_dir / 'temp'} and re-run `geo fetch-data`.")
         ok = False
+    if dem_points is not None:
+        ok = fetch_dem(settings, dem_points) and ok
     return 0 if ok else 99
 
 
 # ── source 1: the crospeleo checkout ─────────────────────────────────
 def _copy_from_crospeleo(data_dir: Path) -> None:
-    if not CROSPELEO_GEO_DIR.is_dir():
+    # None in prod (no sibling repo) — calling .is_dir() on it crashed
+    # fetch-data on an operator's machine (found 2026-12-01).
+    if CROSPELEO_GEO_DIR is None or not CROSPELEO_GEO_DIR.is_dir():
         return
     for name in (*ADMIN_GPKGS, OFFLINE_GPKG_NAME):
         src = CROSPELEO_GEO_DIR / name

@@ -102,6 +102,45 @@ class ElevationFinder:
         finding.source_label = self.source_label
         return finding
 
+    def tiles_for_bbox(self, min_e: float, min_n: float, max_e: float, max_n: float,
+                       notes: list[str]) -> list[Path]:
+        """Local paths of every tile touching an EPSG:3045 box, downloaded
+        when missing (unless offline) — the hillshade window can straddle a
+        seam. Problems become ``notes``; never raises."""
+        finding = ElevationFinding()
+        paths: list[Path] = []
+        for tile in self._tile_index(finding):
+            if tile.max_e < min_e or tile.min_e > max_e or tile.max_n < min_n or tile.min_n > max_n:
+                continue
+            path = self._ensure_tile(tile.name, finding)
+            if path is not None:
+                paths.append(path)
+        notes.extend(finding.notes)
+        return paths
+
+    def tiles_for_points(self, points_htrs: list[tuple[float, float]],
+                         notes: list[str]) -> tuple[list[str], list[str]]:
+        """(tiles needed by these HTRS96 points, those now present locally),
+        downloading the missing ones unless offline — `geo fetch-data`'s DMV
+        step (4G project 0001, D7). Every covering tile counts: at a seam
+        the hillshade window needs both."""
+        finding = ElevationFinding()
+        tiles = self._tile_index(finding)
+        needed: list[str] = []
+        if tiles:
+            for x, y in points_htrs:
+                transformed = _to_etrs_tm33(x, y)
+                if transformed is None:
+                    finding.notes.append("pyproj nije instaliran (extra [geo]).")
+                    break
+                for tile in tiles:
+                    if tile.contains(*transformed) and tile.name not in needed:
+                        needed.append(tile.name)
+        present = [name for name in sorted(needed)
+                   if self._ensure_tile(name, finding) is not None]
+        notes.extend(dict.fromkeys(finding.notes))
+        return sorted(needed), present
+
     # ── tile index ───────────────────────────────────────────────────
     def _tile_index(self, finding: ElevationFinding) -> list[TileExtent]:
         cache = self.data_dir / _INDEX_CACHE_NAME

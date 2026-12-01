@@ -103,6 +103,19 @@ class AdminLookup:
             logger.warning("nearby_naselje_names failed: %s", exc)
             return []
 
+    def naselje_geometry(self, x_htrs: float, y_htrs: float):
+        """The shapely polygon of the naselje containing the point (EPSG:3765),
+        or None — the locality map draws it as context."""
+        if not self._ensure_loaded():
+            return None
+        row = self._pip_row(self._gdfs.get("naselja"), x_htrs, y_htrs, "naselja")  # type: ignore[union-attr]
+        if row is None:
+            return None
+        try:
+            return row.geometry
+        except AttributeError:
+            return None
+
     @property
     def is_available(self) -> bool:
         self._ensure_loaded()

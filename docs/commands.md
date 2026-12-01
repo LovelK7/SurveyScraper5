@@ -244,6 +244,10 @@ cavedossier karta 1234 --force             # refresh an excerpt already collecte
 # ── Locality + elevation finders (part 2.1b — open DGU services) ────────
 cavedossier geo fetch-data                 # one-time: boundary GeoPackages + RGI gazetteer
 cavedossier geo fetch-data --no-inspire-au # skip the ~209 MB INSPIRE AU download path
+cavedossier geo fetch-data --no-dem        # skip the DMV tiles under every SB cave (~650 MB)
+cavedossier geo map 1234                   # the 4G locality map's data: toponyms by scale
+                                           #   tier + DMV hillshade -> runs/geo/SB_1234/
+cavedossier geo map 1234 --force --json    # rebuild even if current; print the JSON
 cavedossier geo locate 1234                # županija / grad-općina / najbliže mjesto /
                                            #   lokalitet from the row's X/Y, vs what SB says
 cavedossier geo kota 1234                  # Kota ulaza from the DGU DMV grid vs SB's Z

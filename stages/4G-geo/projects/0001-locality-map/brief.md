@@ -1,7 +1,8 @@
 # Task brief: 4G locality map – entrance, RGI toponyms and DMV hillshade on a web map
 
 - **ID:** 0001-locality-map
-- **Status:** `proposal` (plan 2026-12-01; D1–D9 settled by the user the same day – ready to build, T1–T4 first)
+- **Status:** `validation` (plan 2026-12-01; D1–D9 settled the same day; **T1–T4 built and tested
+  2026-12-01** – next: T11 ∥ T5, then T6)
 - **Owner:** both
 - **Opened:** 2026-12-01 · **Closed:** —
 - **Read first:** [CLAUDE.md](../../../../CLAUDE.md), [4G README](../../README.md),
@@ -134,7 +135,7 @@ Settled by the user on 2026-12-01 (copy them to `docs/design-decisions.md` at cl
 | D4 | Najbliže mjesto is **not** pickable on the map. It is shown as context only (naselje outline and label) | geo-admin wins that field outright (2026-09-01) |
 | D5 | Base layer: **DGU TK25** only, plus *Bez podloge* as the offline fallback. No DOF, no OSM | The user's choice. DGU already receives the entrance via RGI WFS and georef.hr, so no new third party learns cave locations |
 | D6 | Ticking an *unsuitable* hit (naselje, chapel, road) is allowed, with a warning line | The operator decides. The heuristic only suggests |
-| D7 | "Preuzmi geo podatke" also fetches the DMV tiles for **every SB cave with coordinates** (`--no-dem` to skip) | The map's hillshade and `kota` then work offline on a new machine. Today that is ≈ 6 tiles, about 200 MB |
+| D7 | "Preuzmi geo podatke" also fetches the DMV tiles for **every SB cave with coordinates** (`--no-dem` to skip) | The map's hillshade and `kota` then work offline on a new machine. Measured 2026-12-01: **19 tiles, ≈ 650 MB** for 1,475 caves, fetched in 22 s |
 
 | D8 | The *automatic* Lokalitet (no SB value, no operator choice) appends a regional name **only when it is backed by an extent**: the island the cave is on, or a protected area containing it (§5.5 a, b). Point-only regional names are offered on the map but never auto-picked | A single label point cannot say whether the cave is on that mountain; an extent can. T9 counts the caves whose prefill changes, and the user sees that list before it ships |
 | D9 | SB's neighbouring caves are a regional source: a map suggestion with its count ("Velebit – 8/11 susjednih objekata"), **never auto-picked** | The society's own Lokalitet entries fill the gaps that the protected-area polygons leave (Ćićarija, the Kapelas, Svilaja) |
@@ -187,8 +188,10 @@ output is proven before any UI uses it. It writes the cached `runs/geo/SB_<broj:
    so seams and holes heal), padded by 2 cells for the gradient.
 3. Reproject the DEM window to **EPSG:3857 at ≈ 8 m/px**, bilinear, which smooths the 20 m steps.
    Then shade there with ground-metre spacing (pixel size × cos φ).
-4. **Multidirectional** shading (GDAL-style weighted 225/270/315/360°, altitude 45°, z ≈ 1.5) to bring
-   out dolines and ridges in karst.
+4. *(as built)* Smooth first (σ ≈ 28 m, NaN-aware box passes), because the DMV's own 20 m grid
+   carries faint ~500 m block seams and triangle facets. Then shade with **one light from 315°**
+   (altitude 45°, z 1.5). The planned multidirectional shade was tried on SB 1220 over TK25 and read
+   washed out.
 5. Encode it as **black with alpha**: `alpha = clip((flat − shade) · k)`, where flat ground is
    transparent and nodata/sea is alpha 0. Compositing black at alpha *a* is mathematically the same as a
    multiply blend, so it darkens TK25 the way a GIS hillshade does. It needs no CSS
@@ -365,10 +368,23 @@ get a dopune row, so T9 counts how many caves change and the user looks at the l
    feel. T2 tunes resolution and z on three real caves.
 6. **Precedence change (D1)** touches the SB-wins rule. It needs a design-decisions entry and a test
    proving SB is still never written.
+7. **DGU watermarks its WMS** (found 2026-12-01). Every TK25 image, 256 px tiles included, carries a
+   faint repeated "GEOPORTAL", in both `TK25` and `TK25_NOVI`. The capabilities list no fees and no
+   constraints. It is accepted for now; whether DGU's WMTS is clean is on the backlog.
 
 ## 7. Tasks T1…T11
 
 Order and parallelism: **T1 ∥ T2 ∥ T3 ∥ T4** → **T11 ∥ T5** → **T6 → T7** → **T8** → **T9** → **T10**.
+
+**Done 2026-12-01: T1–T4.** As built:
+- **T1:** `geo/mapdata.py`, `geo/scale_tiers.py`, `geo map`. Named forests turned out to be tier 1, not 2.
+- **T2:** `geo/hillshade.py`. Smoothing plus one light, see §5.2 step 4. The step "rasterio.merge" was
+  done as a reproject-per-tile mosaic instead.
+- **T3:** `fetch-data` with the DMV step and `--no-dem`; `gui/geo_status.py`; `GET geo-status`.
+- **T4:** the `TOP_GROUPS` registry and the 4G panel, checked in the real dashboard (folded with four
+  green chips, and opening by itself with `✗ RGI toponimi` when the gpkg was moved aside).
+- Tests: `stages/4G-geo/tests/test_geo_mapdata.py`, plus additions to `test_geo_elevation.py` and
+  `test_gui.py`. The full suite is 1117 passed.
 T1–T5, T7 and T10 are mechanical and can be delegated to cheaper sessions. T2's tuning, T6, T9 and
 T11's source check need judgement. Each task ends with `python -m pytest` green on the touched stage's tests.
 
@@ -469,5 +485,6 @@ hillshade, exporting the map as a PNG for the dossier, picking Najbliže mjesto 
 
 ## 9. Outputs (fill in on close)
 
-- **Code:** —
+- **Code (so far):** `geo/mapdata.py`, `geo/scale_tiers.py`, `geo/hillshade.py`, `gui/geo_status.py`;
+  `geo map`, `geo fetch-data --no-dem`
 - **Decisions:** —

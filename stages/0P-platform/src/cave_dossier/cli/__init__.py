@@ -1016,11 +1016,33 @@ def _find_serial_or_exit(settings: Settings, serial: int):
     return cave
 
 
-def cmd_geo_fetch_data(settings: Settings, include_au: bool) -> int:
-    """Provision the gitignored geo data dir (boundaries, RGI, DEM index)."""
+def cmd_geo_fetch_data(settings: Settings, include_au: bool, include_dem: bool = True) -> int:
+    """Provision the gitignored geo data dir (boundaries, RGI, DEM index, and
+    the DMV tiles under every SB cave with coordinates unless --no-dem)."""
     from cave_dossier.geo import provision
 
-    return provision.fetch_data(settings, include_au=include_au)
+    points = _sb_entrance_points(settings) if include_dem else None
+    return provision.fetch_data(settings, include_au=include_au, dem_points=points)
+
+
+def _sb_entrance_points(settings: Settings) -> list[tuple[float, float]] | None:
+    """Every SB row's HTRS96 X/Y that parses; None (with a message) when SB
+    cannot be read — the DMV step is then skipped, not failed."""
+    from cave_dossier.core.normalization import parse_optional_float
+
+    try:
+        frame = SBReader(settings).load_rows()
+    except Exception as exc:  # noqa: BLE001 — SB trouble must not stop fetch-data
+        print(f"! SB nije čitljiv ({exc}) – DMV pločice preskočene.")
+        return None
+    points = []
+    for _index, row in frame.iterrows():
+        record = {str(key).strip(): value for key, value in row.to_dict().items()}
+        x = parse_optional_float(SBReader._cell_as_text(record, settings.sb_x_htrs_column))
+        y = parse_optional_float(SBReader._cell_as_text(record, settings.sb_y_htrs_column))
+        if x is not None and y is not None:
+            points.append((x, y))
+    return points
 
 
 def cmd_geo_locate(settings: Settings, serial: int, offline: bool = False) -> int:
@@ -1059,6 +1081,74 @@ def cmd_geo_locate(settings: Settings, serial: int, offline: bool = False) -> in
             distance = f"{hit.distance_m:.0f} m" if hit.distance_m is not None else "?"
             print(f"    {distance:>7}  {hit.geografskoime}  ({hit.vrstaobiljezja or '—'})")
     for note in finding.notes:
+        print(f"  ! {note}")
+    return 0
+
+
+def cmd_geo_map(settings: Settings, serial: int, offline: bool = False,
+                force: bool = False, json_out: bool = False) -> int:
+    """4G locality map: entrance, RGI toponyms, admin context and the DMV
+    hillshade -> runs/geo/SB_<broj>/map.json (+ hillshade.png), the data the
+    dashboard's 4G map draws. Reused while its inputs are unchanged."""
+    from cave_dossier.core.normalization import parse_optional_float
+    from cave_dossier.geo import mapdata
+    from cave_dossier.georef.worker import _coordinate
+
+    cave = _find_serial_or_exit(settings, serial)
+    if cave is None:
+        return EXIT_ERROR
+    x = _coordinate(cave, settings.sb_x_htrs_column)
+    y = _coordinate(cave, settings.sb_y_htrs_column)
+    if x is None or y is None:
+        print("SB row has no usable X HTRS / Y HTRS.", file=sys.stderr)
+        return EXIT_ERROR
+
+    def sb_text(key: str, default: str) -> str | None:
+        value = cave.values.get(settings.sb_field_columns.get(key, default))
+        return None if _is_empty(value) else str(value).strip()
+
+    z_column = settings.sb_field_columns.get("entrance_elevation_m", "Z")
+    inputs = mapdata.CaveInputs(
+        broj=serial, name=cave.object_name or "", x=x, y=y,
+        sb_lokalitet=sb_text("locality", "Lokalitet"),
+        sb_najblize_mjesto=sb_text("nearest_place", "Najbliže mjesto"),
+        z_sb=parse_optional_float(SBReader._cell_as_text(cave.values, z_column)),
+    )
+    if not json_out:
+        print(f"Redni broj {serial}: {inputs.name or '<no name>'}  (X {x:.0f} · Y {y:.0f})")
+    data, cached, out_dir = mapdata.produce(settings, inputs, offline=offline, force=force)
+    if json_out:
+        print(json.dumps(data, ensure_ascii=False))
+        return 0
+
+    entrance, admin, lok = data["entrance"], data["admin"], data["lokalitet"]
+    print(f"  {'Iz predmemorije' if cached else 'Izrađeno'}: {out_dir / mapdata.MAP_JSON}")
+    z_sb, z_dmv = entrance["z_sb"], entrance["z_dmv"]
+    print(f"  φ {entrance['lat']} · λ {entrance['lon']}   "
+          f"Kota SB {f'{z_sb:.0f}' if z_sb is not None else '—'}"
+          f" / DMV {f'{z_dmv:.0f}' if z_dmv is not None else '—'}")
+    print(f"  {admin['zupanija'] or '—'} · {admin['opcina'] or '—'} · "
+          f"najbliže mjesto {admin['najblize_mjesto'] or '—'}")
+    for tier, label in ((1, "Mikro"), (2, "Lokalno"), (3, "Regionalno")):
+        items = [t for t in data["toponyms"] if t["tier"] == tier]
+        if not items:
+            continue
+        print(f"  {label} ({len(items)}):")
+        for t in items[:12]:
+            mark = "★" if t["auto"] else ("=" if t["sb_match"] else " ")
+            where = (f"{t['distance_m']:>5} m {t['bearing'] or '':<2}"
+                     if t["distance_m"] is not None else "        ")
+            extra = f"  – {t['reason']}" if t["reason"] else ""
+            print(f"   {mark} {where}  {t['name']}  ({t['vrsta'] or '—'}){extra}")
+        if len(items) > 12:
+            print(f"     … još {len(items) - 12}")
+    print(f"  Lokalitet: {', '.join(lok['effective']) or '—'}"
+          + (f"  [{lok['source']}]" if lok["source"] else ""))
+    if lok["sb_unmatched"]:
+        print(f"  SB tokeni bez RGI imena u blizini: {', '.join(lok['sb_unmatched'])}")
+    shade = data.get("hillshade")
+    print(f"  Sjenčanje: {out_dir / shade['png'] if shade else '—'}")
+    for note in data.get("notes", []):
         print(f"  ! {note}")
     return 0
 
@@ -2104,6 +2194,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="include_au",
         help="Skip the ~209 MB INSPIRE AU download when boundary files are missing",
     )
+    fetch_data.add_argument(
+        "--no-dem",
+        action="store_false",
+        dest="include_dem",
+        help="Skip the DMV tiles under every SB cave (~34 MB per tile)",
+    )
     offline_help = ("Never touch the network: RGI answers from the local "
                     "rgi_named_places.gpkg, elevation only from cached DEM tiles")
     geo_locate = geo_sub.add_parser(
@@ -2118,6 +2214,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     geo_kota.add_argument("redni_broj", type=int, help="SB Redni broj of the cave")
     geo_kota.add_argument("--offline", action="store_true", help=offline_help)
+    geo_map = geo_sub.add_parser(
+        "map",
+        help="Data for the 4G locality map: toponyms by scale tier, admin context, "
+             "DMV hillshade -> runs/geo/SB_<broj>/",
+    )
+    geo_map.add_argument("redni_broj", type=int, help="SB Redni broj of the cave")
+    geo_map.add_argument("--offline", action="store_true", help=offline_help)
+    geo_map.add_argument("--force", action="store_true",
+                         help="Rebuild even when the cached map.json is current")
+    geo_map.add_argument("--json", action="store_true", dest="json_out",
+                         help="Print the map data as JSON instead of the summary")
 
     osz = subparsers.add_parser(
         "osz",
@@ -2445,11 +2552,14 @@ def main(argv: list[str] | None = None) -> int:
                              args.local_only, args.force)
         if args.command == "geo":
             if args.geo_command == "fetch-data":
-                return cmd_geo_fetch_data(settings, args.include_au)
+                return cmd_geo_fetch_data(settings, args.include_au, args.include_dem)
             if args.geo_command == "locate":
                 return cmd_geo_locate(settings, args.redni_broj, args.offline)
             if args.geo_command == "kota":
                 return cmd_geo_kota(settings, args.redni_broj, args.offline)
+            if args.geo_command == "map":
+                return cmd_geo_map(settings, args.redni_broj, args.offline,
+                                   args.force, args.json_out)
         if args.command == "osz":
             if args.osz_command == "prefill":
                 return cmd_osz_prefill(settings, args.redni_broj, args.debug,

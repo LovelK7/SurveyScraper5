@@ -1,0 +1,291 @@
+"""geo/: the locality map's data (mapdata), scale tiers and hillshade.
+
+No network and no real geodata: RGI / admin / elevation are stubs, the DEM
+is a synthetic cone GeoTIFF in EPSG:3045 written to tmp. The one test that
+reads the real RGI vocabulary skips when data/geo is not provisioned.
+"""
+
+from __future__ import annotations
+
+import math
+import zlib
+from pathlib import Path
+
+import pytest
+
+from cave_dossier.geo import hillshade, mapdata
+from cave_dossier.geo.locality import LocalityFinder, unsuitable_reason
+from cave_dossier.geo.models import AdminPlacement, NamedPlaceHit
+from cave_dossier.geo.rgi_client import RGIClient
+from cave_dossier.geo.scale_tiers import LOKALNO, MIKRO, REGIONAL_TYPES, REGIONALNO, tier_of
+
+# A real-looking HTRS96 point (Gorski kotar) so pyproj gives sane lat/lon.
+X0, Y0 = 351_016.0, 5_032_974.0
+
+
+# ── stubs ────────────────────────────────────────────────────────────
+class StubRGI:
+    def __init__(self, hits):
+        self.hits = hits
+        self.calls: list[float | None] = []
+        self.used_offline_fallback = False
+
+    def query_nearby(self, x, y, radius_m=None):
+        self.calls.append(radius_m)
+        found = [h for h in self.hits if radius_m is None or h.distance_m <= radius_m]
+        return sorted(found, key=lambda h: h.distance_m)
+
+
+class StubAdmin:
+    def lookup(self, x, y):
+        return AdminPlacement(naselje="Soboli", opcina="Čavle",
+                              zupanija="Primorsko-goranska", source="shapefile")
+
+    def nearby_naselje_names(self, x, y, radius_m):
+        return ["Soboli"]
+
+
+def hit(name, vrsta, dx, dy):
+    return NamedPlaceHit(identifikator=name, geografskoime=name, vrstaobiljezja=vrsta,
+                         distance_m=math.hypot(dx, dy), x=X0 + dx, y=Y0 + dy)
+
+
+HITS = [
+    hit("Vodeni dolac", "ponikva, vrtača, do, dolac, duliba, dumača, padež, vrtop", 0, 400),
+    hit("Crni kuk", "vrh", 900, -900),
+    hit("Daleki vrh", "vrh", 2500, 0),             # mikro beyond 2 km → dropped
+    hit("Cajtige", "dio planine", -3000, 0),       # lokalno at 3 km → kept
+    hit("Risnjak", "planina", 0, -4000),           # regionalno at 4 km → kept
+    hit("Sv. Ivan", "kapela", 200, 0),             # unsuitable, near → shown, reason
+    hit("Daleka kapela", "kapela", 3500, 0),       # unsuitable, far → dropped
+]
+
+
+def build(sb_lokalitet=None, hits=HITS):
+    rgi = StubRGI(list(hits))
+    cave = mapdata.CaveInputs(broj=1220, name="Hrđava špilja", x=X0, y=Y0,
+                              sb_lokalitet=sb_lokalitet)
+    data = mapdata.build_map_data(cave, rgi_client=rgi, admin_lookup=StubAdmin(),
+                                  finder_radius_m=2000.0)
+    return data, rgi
+
+
+# ── scale tiers ──────────────────────────────────────────────────────
+def test_tiers():
+    assert tier_of("vrh") == MIKRO
+    assert tier_of(None) == MIKRO
+    assert tier_of("nepoznata vrsta") == MIKRO
+    assert tier_of("dio planine") == LOKALNO
+    assert tier_of("bjelogorična šuma") == MIKRO     # forests are stands, not regions
+    assert tier_of("planina") == REGIONALNO
+    assert tier_of("Polje u krsu") == REGIONALNO     # accent / case folded
+    assert tier_of("polje") == LOKALNO               # whole-value match, not substring
+    assert tier_of("dio gore") == LOKALNO and tier_of("gora") == REGIONALNO
+
+
+def test_regional_types_exist_in_the_real_rgi_vocabulary():
+    """A typo in REGIONAL_TYPES would silently demote a mountain to mikro."""
+    gpkg = Path(__file__).resolve().parents[3] / "data" / "geo" / "rgi_named_places.gpkg"
+    if not gpkg.exists():
+        pytest.skip("data/geo not provisioned")
+    gpd = pytest.importorskip("geopandas")
+    from cave_dossier.geo.toponym_matcher import normalize_for_matching
+
+    vocabulary = {normalize_for_matching(v) for v in
+                  gpd.read_file(gpkg, columns=["vrstaobiljezja"], ignore_geometry=True)
+                  ["vrstaobiljezja"].dropna().unique()}
+    assert REGIONAL_TYPES <= vocabulary
+
+
+def test_unsuitable_reasons():
+    assert unsuitable_reason("vrh") is None
+    assert "Najbliže mjesto" in unsuitable_reason("zaselak")
+    assert unsuitable_reason("kapela") == "sakralni ili spomen objekt"
+    assert unsuitable_reason("lokalna cesta") == "prometnica ili ugostiteljski objekt"
+
+
+def test_bearing_labels():
+    assert mapdata.bearing_label(0, 10) == "S"
+    assert mapdata.bearing_label(10, 10) == "SI"
+    assert mapdata.bearing_label(10, 0) == "I"
+    assert mapdata.bearing_label(10, -10) == "JI"
+    assert mapdata.bearing_label(0, -10) == "J"
+    assert mapdata.bearing_label(-10, -10) == "JZ"
+    assert mapdata.bearing_label(-10, 0) == "Z"
+    assert mapdata.bearing_label(-10, 10) == "SZ"
+
+
+# ── RGI keeps the point ──────────────────────────────────────────────
+def test_rgi_parse_keeps_coordinates():
+    client = RGIClient()
+    data = {"features": [{"properties": {"identifikator": "1", "geografskoime": "Vrh",
+                                         "vrstaobiljezja": "vrh"},
+                          "geometry": {"coordinates": [100.0, 200.0]}}]}
+    (only,) = client._parse_response(data, 100.0, 100.0)
+    assert (only.x, only.y, only.distance_m) == (100.0, 200.0, 100.0)
+
+
+def test_locate_with_given_hits_does_not_query():
+    rgi = StubRGI(HITS)
+    finding = LocalityFinder(rgi, StubAdmin()).locate(X0, Y0, hits=HITS[:2])
+    assert rgi.calls == []
+    assert finding.lokalitet == "Vodeni dolac"
+
+
+# ── map data ─────────────────────────────────────────────────────────
+def test_map_data_tiers_radii_and_auto():
+    data, rgi = build()
+    assert rgi.calls == [5000.0]                     # one wide query, nothing else
+    names = [t["name"] for t in data["toponyms"]]
+    assert names == ["Sv. Ivan", "Vodeni dolac", "Crni kuk", "Cajtige", "Risnjak"]
+    by_name = {t["name"]: t for t in data["toponyms"]}
+    assert by_name["Vodeni dolac"]["auto"] and by_name["Vodeni dolac"]["bearing"] == "S"
+    assert by_name["Crni kuk"]["bearing"] == "JI" and by_name["Crni kuk"]["distance_m"] == 1273
+    assert by_name["Cajtige"]["tier"] == LOKALNO
+    assert by_name["Risnjak"]["tier"] == REGIONALNO
+    assert not by_name["Sv. Ivan"]["eligible"] and by_name["Sv. Ivan"]["reason"]
+    assert data["lokalitet"]["effective"] == ["Vodeni dolac"]
+    assert data["lokalitet"]["source"] == "geo-rgi"
+    assert data["admin"]["naselje"] == "Soboli"
+    assert data["entrance"]["lat"] == pytest.approx(45.42, abs=0.01)
+    assert by_name["Risnjak"]["lat"] < data["entrance"]["lat"]
+
+
+def test_map_data_sb_lokalitet_wins_and_unmatched_tokens_are_kept():
+    data, _ = build(sb_lokalitet="Risnjak, Gornji dolac")
+    lok = data["lokalitet"]
+    assert lok["effective"] == ["Risnjak", "Gornji dolac"] and lok["source"] == "sb"
+    assert lok["auto"] == ["Vodeni dolac"]           # what the finder alone would pick
+    assert lok["sb_unmatched"] == ["Gornji dolac"]
+    assert {t["name"] for t in data["toponyms"] if t["sb_match"]} == {"Risnjak"}
+
+
+def test_map_data_without_hits():
+    data, _ = build(hits=[])
+    assert data["toponyms"] == [] and data["lokalitet"]["effective"] == []
+    assert data["lokalitet"]["source"] is None
+
+
+def test_cache_freshness(tmp_path):
+    class S:
+        geo_data_dir = tmp_path
+        geo_rgi_radius_m = 2000.0
+
+    cave = mapdata.CaveInputs(broj=1, name="x", x=X0, y=Y0)
+    inputs = mapdata.cache_inputs(cave, S)
+    cached = {"inputs": inputs, "hillshade": {"png": "hillshade.png"}}
+    assert mapdata.is_fresh(cached, inputs, offline=False)
+    assert not mapdata.is_fresh({**cached, "hillshade": None}, inputs, offline=False)
+    assert mapdata.is_fresh({**cached, "hillshade": None}, inputs, offline=True)
+    moved = mapdata.cache_inputs(mapdata.CaveInputs(broj=1, name="x", x=X0 + 5, y=Y0), S)
+    assert not mapdata.is_fresh(cached, moved, offline=False)
+    assert not mapdata.is_fresh(None, inputs, offline=True)
+
+
+# ── hillshade ────────────────────────────────────────────────────────
+np = pytest.importorskip("numpy")
+
+
+def cone(size=101, res=8.0):
+    yy, xx = np.mgrid[0:size, 0:size]
+    c = size // 2
+    return (1000.0 - np.hypot(xx - c, yy - c) * res * 0.4).astype("float32")
+
+
+def test_shade_alpha_lights_the_northwest_and_darkens_the_southeast():
+    alpha = hillshade.shade_alpha(cone(), 8.0)
+    c = 50
+    assert alpha[c - 20, c - 20] == 0            # NW flank faces the light
+    assert alpha[c + 20, c + 20] > 100           # SE flank in shadow
+    flat = hillshade.shade_alpha(np.full((20, 20), 500.0, dtype="float32"), 8.0)
+    assert flat.max() == 0                       # flat ground stays transparent
+
+
+def test_smooth_keeps_nodata_and_flat_fields():
+    dem = np.full((30, 30), 700.0)
+    dem[10:12, 10:12] = np.nan
+    out = hillshade.smooth(dem, 3)
+    assert np.isnan(out[10, 10]) and not np.isnan(out[0, 0])
+    assert np.allclose(out[~np.isnan(out)], 700.0)
+    alpha = hillshade.shade_alpha(out, 8.0)
+    assert alpha[10, 10] == 0
+
+
+def test_png_is_valid_gray_alpha(tmp_path):
+    alpha = np.arange(12, dtype="uint8").reshape(3, 4) * 20
+    path = tmp_path / "a.png"
+    hillshade.write_gray_alpha_png(path, alpha)
+    raw = path.read_bytes()
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n" and raw[12:16] == b"IHDR"
+    idat = raw[raw.index(b"IDAT") + 4:raw.index(b"IEND") - 8]
+    rows = np.frombuffer(zlib.decompress(idat), dtype="uint8").reshape(3, 1 + 4 * 2)
+    assert (rows[:, 0] == 0).all() and (rows[:, 2::2] == alpha).all() and (rows[:, 1::2] == 0).all()
+
+
+def _write_cone_tiles(tmp_path, split: bool) -> list[Path]:
+    rasterio = pytest.importorskip("rasterio")
+    pyproj = pytest.importorskip("pyproj")
+    from rasterio.transform import from_origin
+
+    e0, n0 = pyproj.Transformer.from_crs("EPSG:3765", "EPSG:3045",
+                                         always_xy=True).transform(X0, Y0)
+    size, res = 600, 20.0
+    left, top = e0 - size * res / 2, n0 + size * res / 2
+    yy, xx = np.mgrid[0:size, 0:size]
+    z = (1500.0 - np.hypot(xx - size / 2, yy - size / 2) * res * 0.1).astype("float32")
+    parts = []
+    if split:  # two overlapping tiles, each with nodata where the other has data
+        west, east = z.copy(), z.copy()
+        west[:, 320:] = -9999.0
+        east[:, :280] = -9999.0
+        parts = [west, east]
+    else:
+        parts = [z]
+    paths = []
+    for i, part in enumerate(parts):
+        path = tmp_path / f"RH_ELEV_{i}.tif"
+        with rasterio.open(path, "w", driver="GTiff", width=size, height=size, count=1,
+                           dtype="float32", crs="EPSG:3045", nodata=-9999.0,
+                           transform=from_origin(left, top, res, res)) as dst:
+            dst.write(part, 1)
+        paths.append(path)
+    return paths
+
+
+class StubElevation:
+    def __init__(self, paths):
+        self.paths = paths
+
+    def tiles_for_bbox(self, *bbox_and_notes):
+        return list(self.paths)
+
+
+def test_render_bounds_contain_the_entrance_and_seams_heal(tmp_path):
+    pyproj = pytest.importorskip("pyproj")
+    from PIL import Image
+
+    lon, lat = pyproj.Transformer.from_crs("EPSG:3765", "EPSG:4326",
+                                           always_xy=True).transform(X0, Y0)
+    alphas = {}
+    for split in (False, True):
+        folder = tmp_path / str(split)
+        folder.mkdir()
+        notes: list[str] = []
+        out = folder / "hs.png"
+        result = hillshade.render(StubElevation(_write_cone_tiles(folder, split)),
+                                  X0, Y0, out, notes)
+        assert result is not None, notes
+        (south, west), (north, east) = result["bounds"]
+        assert south < lat < north and west < lon < east
+        # ~8 km square: about 0.072° of latitude
+        assert north - south == pytest.approx(8000 / 111_200, rel=0.05)
+        alphas[split] = np.array(Image.open(out).convert("LA"))[..., 1].astype(int)
+    assert alphas[True].shape == (1000, 1000)
+    # The seam mosaic matches the single tile (nothing lost at the join).
+    assert np.abs(alphas[True] - alphas[False]).max() <= 2
+
+
+def test_render_without_tiles_is_a_note(tmp_path):
+    notes: list[str] = []
+    assert hillshade.render(StubElevation([]), X0, Y0, tmp_path / "x.png", notes) is None
+    assert any("DMV" in n for n in notes)
