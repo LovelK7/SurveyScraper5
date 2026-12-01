@@ -157,7 +157,7 @@ function geoMapNode() {
                outline: L.layerGroup().addTo(map), shade: L.layerGroup().addTo(map) };
   L.control.layers({ "TK25 (DGU)": tk, "Bez podloge": none },
                    { "Sjenčanje reljefa (DMV)": G.layers.shade, "Krugovi udaljenosti": G.layers.rings,
-                     "Granica naselja": G.layers.outline }, { collapsed: true }).addTo(map);
+                     "Granice (naselje, otok, park)": G.layers.outline }, { collapsed: true }).addTo(map);
   L.control.scale({ imperial: false }).addTo(map);
   geoDrawData();
   return G.el;
@@ -188,8 +188,9 @@ function geoDrawData() {
       .bindTooltip(h("span", {}, text), { permanent: true, direction: "top", className: "geo-ring-tip", offset: [0, 0] }));
   }
   if (d.admin && d.admin.naselje_outline) {
-    G.layers.outline.addLayer(L.geoJSON(d.admin.naselje_outline, {
-      style: { color: "#7c3aed", weight: 1.4, dashArray: "4 4", fill: false }, interactive: false }));
+    // Named on the map, or nobody knows what the dashed line is (user, 2026-12-01).
+    G.layers.outline.addLayer(geoNamedOutline(d.admin.naselje_outline, `Naselje ${d.admin.naselje || ""}`.trim(),
+      { color: "#7c3aed", weight: 1.4, dashArray: "4 4", fill: false }, "naselje", center));
   }
   G.marks = [];
   const eligible = (d.toponyms || []).filter(t => t.eligible && t.tier < 3);
@@ -215,12 +216,8 @@ function geoStyleMarkers() {
   if (!G || !G.marks) return;
   for (const mk of G.marks) {
     const { t, m, line } = mk;
-    if (mk.hidden) {   // an island: no label point of its own, only its outline
-      const chosen = geoIsSel(t.name);
-      if (!mk.outline) mk.outline = L.geoJSON(t.extent, { interactive: false,
-        style: { color: "#7c2d12", weight: 1.5, dashArray: "8 6", fill: true, fillOpacity: 0.04 } });
-      if (chosen && !G.layers.outline.hasLayer(mk.outline)) G.layers.outline.addLayer(mk.outline);
-      if (!chosen && G.layers.outline.hasLayer(mk.outline)) G.layers.outline.removeLayer(mk.outline);
+    if (mk.hidden) {   // an island / protected area: no label point of its own, only its outline
+      geoExtent(mk, geoIsSel(t.name));
       continue;
     }
     const chosen = geoIsSel(t.name);
@@ -233,18 +230,53 @@ function geoStyleMarkers() {
       t.name, h("small", {}, " · " + geoWhere(t)));
     m.bindTooltip(label, { permanent: chosen || (mk.always && t.eligible), direction: "right", offset: [8, 0],
                            className: "geo-tip" + (chosen ? " chosen" : "") });
-    if (t.extent) {
-      if (!mk.outline) mk.outline = L.geoJSON(t.extent, { interactive: false,
-        style: { color: "#7c2d12", weight: 1.5, dashArray: "8 6", fill: true, fillOpacity: 0.04 } });
-      if (chosen && !G.layers.outline.hasLayer(mk.outline)) G.layers.outline.addLayer(mk.outline);
-      if (!chosen && G.layers.outline.hasLayer(mk.outline)) G.layers.outline.removeLayer(mk.outline);
-    }
+    if (t.extent) geoExtent(mk, chosen);
     if (chosen && t.tier < 3) {
       if (!G.layers.data.hasLayer(line)) G.layers.data.addLayer(line);
       line.unbindTooltip();
       line.bindTooltip(geoDist(t.distance_m), { permanent: true, direction: "center", className: "geo-dist" });
     } else if (G.layers.data.hasLayer(line)) G.layers.data.removeLayer(line);
   }
+}
+
+// A chosen regional name with an extent (island, park) shows its boundary,
+// named like "Park prirode Velebit" / "Otok Krk".
+function geoExtent(mk, chosen) {
+  const t = mk.t;
+  if (!mk.outline) {
+    const kind = t.source === "otok" ? "Otok" : (t.vrsta ? t.vrsta[0].toUpperCase() + t.vrsta.slice(1) : "");
+    mk.outline = geoNamedOutline(t.extent, `${kind} ${t.name}`.trim(),
+      { color: "#7c2d12", weight: 1.5, dashArray: "8 6", fill: true, fillOpacity: 0.04 }, "extent", G.center);
+  }
+  if (chosen && !G.layers.outline.hasLayer(mk.outline)) G.layers.outline.addLayer(mk.outline);
+  if (!chosen && G.layers.outline.hasLayer(mk.outline)) G.layers.outline.removeLayer(mk.outline);
+}
+
+// An outline plus its name, the label on the nearest boundary point at least
+// GEO_OUTLINE_LABEL_M from the entrance: in view at the first zoom, but not on
+// top of the entrance's own label when the cave sits near the boundary
+// (SB 357, SB 244). Falls back to the nearest point of all.
+const GEO_OUTLINE_LABEL_M = 800;
+function geoNamedOutline(geojson, text, style, kind, near) {
+  const group = L.layerGroup([L.geoJSON(geojson, { style, interactive: false })]);
+  let best = null, nearest = null;
+  const cosLat = Math.cos((near ? near.lat : 45) * Math.PI / 180);
+  const visit = c => {
+    if (typeof c[0] === "number") {
+      if (!near) { best = best || c; return; }
+      const d = Math.hypot((c[0] - near.lng) * cosLat, c[1] - near.lat) * 111320;
+      if (!nearest || d < nearest.d) nearest = Object.assign([c[0], c[1]], { d });
+      if (d >= GEO_OUTLINE_LABEL_M && (!best || d < best.d)) best = Object.assign([c[0], c[1]], { d });
+    } else c.forEach(visit);
+  };
+  visit(geojson.coordinates || []);
+  best = best || nearest;
+  if (best && text) {
+    group.addLayer(L.marker([best[1], best[0]], { interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "geo-ring-label", html: "", iconSize: null }) })
+      .bindTooltip(h("span", {}, text), { permanent: true, direction: "center", className: "geo-outline-tip " + kind }));
+  }
+  return group;
 }
 
 function geoHover(t, on) {
