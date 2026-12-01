@@ -835,6 +835,7 @@ function renderStage(stage) {
     const list = ownActions.filter(a => a.group === g);
     if (list.length) out.push(topPanel(g, list));
   }
+  if (stage.label === "4G") out.push(...renderGeoMap());   // geomap.js
   if (stage.label === "3N") out.push(h("div", { class: "card note", style: "margin-bottom:14px" },
     h("div", { class: "row" }, icon("nacrt", "lg"),
       h("span", { style: "flex:1" }, "Koji TopoDroid simbol postaje koji cSurvey znak, boja poligona, veličine znakova – zadano za sve objekte, a za ovaj objekt se može prilagoditi prije KORAKA 1 ili 2."),

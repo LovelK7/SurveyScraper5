@@ -229,15 +229,15 @@ def _write_cone_tiles(tmp_path, split: bool) -> list[Path]:
 
     e0, n0 = pyproj.Transformer.from_crs("EPSG:3765", "EPSG:3045",
                                          always_xy=True).transform(X0, Y0)
-    size, res = 600, 20.0
+    size, res = 800, 20.0
     left, top = e0 - size * res / 2, n0 + size * res / 2
     yy, xx = np.mgrid[0:size, 0:size]
     z = (1500.0 - np.hypot(xx - size / 2, yy - size / 2) * res * 0.1).astype("float32")
     parts = []
     if split:  # two overlapping tiles, each with nodata where the other has data
         west, east = z.copy(), z.copy()
-        west[:, 320:] = -9999.0
-        east[:, :280] = -9999.0
+        west[:, 420:] = -9999.0
+        east[:, :380] = -9999.0
         parts = [west, east]
     else:
         parts = [z]
@@ -277,10 +277,11 @@ def test_render_bounds_contain_the_entrance_and_seams_heal(tmp_path):
         assert result is not None, notes
         (south, west), (north, east) = result["bounds"]
         assert south < lat < north and west < lon < east
-        # ~8 km square: about 0.072° of latitude
-        assert north - south == pytest.approx(8000 / 111_200, rel=0.05)
+        side = 2 * hillshade.HALF_SIZE_M
+        assert north - south == pytest.approx(side / 111_200, rel=0.05)
         alphas[split] = np.array(Image.open(out).convert("LA"))[..., 1].astype(int)
-    assert alphas[True].shape == (1000, 1000)
+    pixels = round(2 * hillshade.HALF_SIZE_M / hillshade.RESOLUTION_M)
+    assert alphas[True].shape == (pixels, pixels)
     # The seam mosaic matches the single tile (nothing lost at the join).
     assert np.abs(alphas[True] - alphas[False]).max() <= 2
 
@@ -289,3 +290,43 @@ def test_render_without_tiles_is_a_note(tmp_path):
     notes: list[str] = []
     assert hillshade.render(StubElevation([]), X0, Y0, tmp_path / "x.png", notes) is None
     assert any("DMV" in n for n in notes)
+
+
+# ── the operator's choice (lokalitet-objekt.json) ────────────────────
+def test_choice_round_trip_and_tolerance(tmp_path):
+    from cave_dossier.geo.locality_choice import CHOICE_FILE, read_choice, write_choice
+
+    assert read_choice(None) is None and read_choice(tmp_path) is None
+    write_choice(tmp_path, ["Vodeni dolac", " Crni  kuk ", "vodeni DOLAC", "Risnjak"], x=X0, y=Y0)
+    choice = read_choice(tmp_path)
+    assert choice.names == ["Vodeni dolac", "Crni kuk", "Risnjak"]
+    assert choice.text == "Vodeni dolac, Crni kuk, Risnjak" and choice.saved
+    assert not choice.moved_from(X0 + 3, Y0) and choice.moved_from(X0 + 50, Y0)
+    path = tmp_path / CHOICE_FILE
+    # Hand-edited: a BOM, the list turned into one string, numbers as text.
+    path.write_text('\ufeff{"lokalitet": "Dolac; Velebit", "point": {"x": "351016,0", "y": null}}',
+                    encoding="utf-8")
+    choice = read_choice(tmp_path)
+    assert choice.names == ["Dolac", "Velebit"] and choice.x == 351016.0 and choice.y is None
+    assert not choice.moved_from(0, 0)          # no full point → no warning
+    notes: list[str] = []
+    path.write_text("{nije json", encoding="utf-8")
+    assert read_choice(tmp_path, notes) is None and notes
+    path.write_text('{"lokalitet": []}', encoding="utf-8")
+    assert read_choice(tmp_path) is None
+    write_choice(tmp_path, [])                  # an empty choice deletes the file
+    assert not path.exists()
+
+
+def test_map_data_operator_choice_wins():
+    from cave_dossier.geo.locality_choice import LocalityChoice
+
+    rgi = StubRGI(list(HITS))
+    cave = mapdata.CaveInputs(broj=1220, name="x", x=X0, y=Y0, sb_lokalitet="Risnjak")
+    choice = LocalityChoice(names=["Crni kuk", "Risnjak"], x=X0 + 100, y=Y0)
+    data = mapdata.build_map_data(cave, rgi_client=rgi, admin_lookup=StubAdmin(),
+                                  finder_radius_m=2000.0, choice=choice)
+    lok = data["lokalitet"]
+    assert lok["effective"] == ["Crni kuk", "Risnjak"] and lok["source"] == "operator"
+    assert {t["name"] for t in data["toponyms"] if t["chosen"]} == {"Crni kuk", "Risnjak"}
+    assert any("drugu točku" in n for n in data["notes"])

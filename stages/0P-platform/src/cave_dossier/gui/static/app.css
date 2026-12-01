@@ -630,3 +630,41 @@ table.sizes tr.changed td:first-child { box-shadow: inset 3px 0 0 var(--brand); 
 .stopped { position: sticky; top: 0; z-index: 50; padding: 10px 16px; background: var(--danger); color: #fff; font-weight: 500; }
 .stopped code { color: inherit; }
 body.is-stopped main, body.is-stopped .topbar { opacity: .55; pointer-events: none; }
+
+/* ── 4G locality map (geomap.js) ─────────────────────────────────── */
+.geo-card { padding: 12px; margin-bottom: 16px; }
+.geo-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.geo-bar .spacer { flex: 1; }
+.geo-shade { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.geo-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; }
+@media (max-width: 1000px) { .geo-wrap { grid-template-columns: 1fr; } }
+.geomap { height: 560px; border: 1px solid var(--line); border-radius: 10px; background: #f3efe4; }
+.geo-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; max-height: 560px; }
+.geo-lok { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
+.geo-lok-title { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; }
+.geo-lok-value { font-size: 16px; font-weight: 650; margin: 4px 0 6px; }
+.geo-actions { gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.geo-list { overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px 4px; }
+.geo-group { margin-bottom: 6px; }
+.geo-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 650; padding: 6px 8px 2px; }
+.geo-row { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+.geo-row:hover, .geo-row.hot { background: var(--brand-softer); }
+.geo-row small { display: block; color: var(--muted); font-size: 11px; }
+.geo-row.unsuitable .geo-name { color: var(--muted); font-style: italic; }
+.geo-where { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.geo-auto { color: #b45309; }
+.geo-bad > summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 2px 8px; }
+.geo-facts { font-size: 12px; margin-top: 8px; }
+.geo-note { font-size: 12px; }
+.geo-entrance { color: #EBAF01; font-size: 26px; line-height: 26px; text-align: center;
+  text-shadow: -1px -1px 0 #191300, 1px -1px 0 #191300, -1px 1px 0 #191300, 1px 1px 0 #191300; }
+.leaflet-tooltip.geo-tip, .leaflet-tooltip.geo-entrance-tip, .leaflet-tooltip.geo-ring-tip, .leaflet-tooltip.geo-dist {
+  background: rgba(255,255,255,.85); border: 0; box-shadow: none; padding: 0 4px; color: #1d1a12; font: 12px/1.3 var(--sans); }
+.leaflet-tooltip.geo-tip small { color: #57534e; }
+.leaflet-tooltip.geo-tip .unsuitable { font-style: italic; color: #57534e; }
+.leaflet-tooltip.geo-tip.chosen { font-weight: 700; color: #7c2d12; }
+.leaflet-tooltip.geo-entrance-tip { font-weight: 700; }
+.leaflet-tooltip.geo-ring-tip { background: transparent; color: #5b5440; font-size: 11px; }
+.leaflet-tooltip.geo-dist { color: #7c2d12; font-size: 11px; font-weight: 650; }
+.leaflet-tooltip.geo-tip::before, .leaflet-tooltip.geo-entrance-tip::before, .leaflet-tooltip.geo-ring-tip::before, .leaflet-tooltip.geo-dist::before { display: none; }
+.geo-ring-label { width: 0; height: 0; }

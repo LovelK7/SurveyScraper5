@@ -87,6 +87,7 @@ def build_map_data(
     finder_radius_m: float,
     elevation_finder=None,
     hillshade: Callable[[float, float, list[str]], dict | None] | None = None,
+    choice=None,
 ) -> dict:
     """The map.json content for one cave. Collaborators are injected so the
     tests run on stubs; ``produce`` wires the real ones."""
@@ -116,7 +117,15 @@ def build_map_data(
     names = [t["name"] for t in toponyms]
     sb_unmatched = [tok for tok in sb_tokens
                     if fuzzy_best_match(tok, names, score_cutoff=_SB_MATCH_CUTOFF) is None]
-    if sb_tokens:
+    chosen = {_fold(n) for n in choice.names} if choice is not None else set()
+    for item in toponyms:
+        item["chosen"] = _fold(item["name"]) in chosen
+    if choice is not None:
+        # D1 (user, 2026-12-01): the operator's map choice outranks SB.
+        effective, source = list(choice.names), "operator"
+        if choice.moved_from(cave.x, cave.y):
+            notes.append("Izbor lokaliteta napravljen je za drugu točku ulaza – provjeri na karti.")
+    elif sb_tokens:
         effective, source = sb_tokens, "sb"
     elif auto_hit is not None:
         effective, source = [auto_hit.geografskoime], "geo-rgi"
@@ -145,7 +154,8 @@ def build_map_data(
         "lokalitet": {
             "sb": cave.sb_lokalitet,
             "auto": [auto_hit.geografskoime] if auto_hit is not None else [],
-            "choice": None,
+            "choice": ({"names": choice.names, "saved": choice.saved}
+                       if choice is not None else None),
             "effective": effective,
             "source": source,
             "sb_unmatched": sb_unmatched,
@@ -241,6 +251,12 @@ def _rounded(value):
     return value
 
 
+def _fold(text: str) -> str:
+    from cave_dossier.geo.toponym_matcher import normalize_for_matching
+
+    return normalize_for_matching(text)
+
+
 def _unique(items: list[str]) -> list[str]:
     seen: list[str] = []
     for item in items:
@@ -250,7 +266,7 @@ def _unique(items: list[str]) -> list[str]:
 
 
 # ── the cache ────────────────────────────────────────────────────────
-def cache_inputs(cave: CaveInputs, settings) -> dict:
+def cache_inputs(cave: CaveInputs, settings, choice=None) -> dict:
     """What map.json was made from; a change in any of it means rebuild."""
     data_dir = Path(settings.geo_data_dir)
     stamp = {}
@@ -266,6 +282,7 @@ def cache_inputs(cave: CaveInputs, settings) -> dict:
         "sb_lokalitet": cave.sb_lokalitet,
         "sb_najblize_mjesto": cave.sb_najblize_mjesto,
         "z_sb": cave.z_sb,
+        "choice": [choice.names, choice.saved] if choice is not None else None,
         "data": stamp,
     }
 
@@ -286,7 +303,7 @@ def is_fresh(cached: dict | None, inputs: dict, *, offline: bool) -> bool:
 
 
 def produce(settings, cave: CaveInputs, *, offline: bool = False,
-            force: bool = False) -> tuple[dict, bool, Path]:
+            force: bool = False, choice=None) -> tuple[dict, bool, Path]:
     """(map data, came from cache?, its folder) — builds and writes when stale."""
     from cave_dossier.geo import elevation as elevation_mod
     from cave_dossier.geo import hillshade as hillshade_mod
@@ -294,7 +311,7 @@ def produce(settings, cave: CaveInputs, *, offline: bool = False,
     from cave_dossier.geo.rgi_client import RGIClient, RGIClientConfig
 
     out_dir = map_dir(cave.broj)
-    inputs = cache_inputs(cave, settings)
+    inputs = cache_inputs(cave, settings, choice)
     cached = read_cached(out_dir)
     if not force and is_fresh(cached, inputs, offline=offline):
         return cached, True, out_dir  # type: ignore[return-value]
@@ -314,6 +331,7 @@ def produce(settings, cave: CaveInputs, *, offline: bool = False,
         finder_radius_m=float(settings.geo_rgi_radius_m),
         elevation_finder=elevation_finder,
         hillshade=shade,
+        choice=choice,
     )
     data["inputs"] = inputs
     (out_dir / MAP_JSON).write_text(json.dumps(data, ensure_ascii=False, indent=1),

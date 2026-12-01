@@ -437,7 +437,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--publish", action="store_true",
                         help="copy the staged release to the Drive folder")
     parser.add_argument("--skip-geo", action="store_true",
-                        help="publish without syncing podaci/geo (~280 MB)")
+                        help="publish without syncing podaci/geo (~770 MB since 2026-12-01: the DMV tiles under every SB cave are ~650 MB of it)")
     args = parser.parse_args(argv)
     if not VERSION_RE.fullmatch(args.version):
         parser.error("--version must look like 1.0 (major.minor)")

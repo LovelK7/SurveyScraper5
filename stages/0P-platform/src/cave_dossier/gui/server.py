@@ -40,7 +40,7 @@ from cave_dossier.gui.state import Workspace, csurvey_exe, tools_dir
 
 STATIC = Path(__file__).parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css",
-                  ".svg": "image/svg+xml"}
+                  ".svg": "image/svg+xml", ".png": "image/png"}
 
 DEFAULT_PORT = 8765
 
@@ -264,6 +264,94 @@ class App:
         settings = self.ws.settings
         return geo_status.status(settings.geo_data_dir if settings else None)
 
+    # ── 4G locality map (4G project 0001, T5) ───────────────────────
+    # The map's data is made by `cavedossier geo map <broj>` (the [geo]
+    # extra lives there, not in this stdlib server); the server only reads
+    # its cached map.json + hillshade.png and the cave's lokalitet-objekt.json.
+    _geo_locks: dict[int, threading.Lock] = {}
+
+    @staticmethod
+    def geo_map_dir(broj: int) -> Path:
+        return workspace("runs", "geo", f"SB_{broj:04d}")
+
+    def _cave_leaf(self, broj: int) -> Path | None:
+        leaves = self.ws.cave_leaves(broj) or [
+            c for c in self.ws.caves(force=True)[0] if c.broj == broj]
+        return leaves[0].path if leaves else None
+
+    def _choice_json(self, broj: int) -> dict | None:
+        from cave_dossier.geo.locality_choice import read_choice
+
+        choice = read_choice(self._cave_leaf(broj))
+        if choice is None:
+            return None
+        return {"names": choice.names, "saved": choice.saved, "x": choice.x, "y": choice.y}
+
+    def geo_map(self, broj: int) -> dict:
+        """GET geo-map?broj=N — the cached map data (or null) and the cave's
+        saved Lokalitet choice, read live from its leaf."""
+        try:
+            data = json.loads((self.geo_map_dir(broj) / "map.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        return {"data": data, "choice": self._choice_json(broj),
+                "has_leaf": self._cave_leaf(broj) is not None}
+
+    def geo_map_build(self, body: dict) -> dict:
+        """POST geo-map {broj, force?, offline?} — runs `geo map <broj> --json`
+        (≈ 3 s from cache, ≈ 8 s fresh, longer if a DMV tile downloads)."""
+        broj = _int(body.get("broj"))
+        args = ["geo", "map", str(broj), "--json"]
+        if body.get("force"):
+            args.append("--force")
+        if body.get("offline"):
+            args.append("--offline")
+        lock = self._geo_locks.setdefault(broj, threading.Lock())
+        with lock:
+            try:
+                done = subprocess.run(
+                    cli_argv(args), capture_output=True, timeout=GEO_MAP_TIMEOUT,
+                    encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                    env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ApiError(f"Karta nije izrađena: {exc}") from exc
+        lines = (done.stdout or "").strip().splitlines()
+        try:
+            data = json.loads(lines[-1]) if lines else None
+        except ValueError:
+            data = None
+        if done.returncode != 0 or not isinstance(data, dict):
+            tail = ((done.stderr or "") + (done.stdout or "")).strip().splitlines()[-3:]
+            raise ApiError("Karta nije izrađena: " + (" · ".join(tail) or f"kod {done.returncode}"))
+        return {"data": data, "choice": self._choice_json(broj),
+                "has_leaf": self._cave_leaf(broj) is not None}
+
+    def geo_hillshade(self, query: dict) -> bytes:
+        broj = _int(query.get("broj"))
+        return (self.geo_map_dir(broj) / "hillshade.png").read_bytes()
+
+    def geo_lokalitet(self, body: dict) -> dict:
+        """POST geo-lokalitet {broj, names, items?, point?} saves the operator's
+        Lokalitet choice into the cave's leaf; {broj, reset: true} deletes it."""
+        from cave_dossier.geo.locality_choice import write_choice
+
+        broj = _int(body.get("broj"))
+        leaf = self._cave_leaf(broj)
+        if leaf is None:
+            raise ApiError("Objekt nema svoju mapu (SB_…) – izbor se nema kamo spremiti.")
+        names = [] if body.get("reset") else body.get("names") or []
+        if not isinstance(names, list):
+            raise ApiError("Neispravan popis imena.")
+        point = body.get("point") if isinstance(body.get("point"), dict) else {}
+        try:
+            write_choice(leaf, [str(n) for n in names],
+                         x=_float_or_none(point.get("x")), y=_float_or_none(point.get("y")),
+                         items=body.get("items") if isinstance(body.get("items"), list) else None)
+        except OSError as exc:
+            raise ApiError(f"Izbor nije spremljen: {exc}") from exc
+        return {"choice": self._choice_json(broj)}
+
     # ── photos ──────────────────────────────────────────────────────
     PHOTO_KINDS = {"photo", "photo_processed", "queued"}
 
@@ -478,6 +566,22 @@ def make_handler(app: App):
                 self.end_headers()
                 self.wfile.write(data)
                 return None
+            if url.path == "/api/geo-hillshade":
+                # Leaflet's image overlay cannot send a header: token in the query, like thumb.
+                query = {k: v[-1] for k, v in parse_qs(url.query).items()}
+                if not secrets.compare_digest(query.get("t", ""), app.token):
+                    return self._json({"error": "Nedostaje token."}, HTTPStatus.FORBIDDEN)
+                try:
+                    data = app.geo_hillshade(query)
+                except (ApiError, OSError) as exc:
+                    return self._json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-cache")   # rebuilt in place by `geo map`
+                self.end_headers()
+                self.wfile.write(data)
+                return None
             if url.path.startswith("/api/"):
                 return self._api("GET", url)
             return self._json({"error": "nema"}, HTTPStatus.NOT_FOUND)
@@ -556,6 +660,8 @@ def make_handler(app: App):
                     return app.csurvey_status(query)
                 if head == "geo-status":
                     return app.geo_status()
+                if head == "geo-map":
+                    return app.geo_map(_int(query.get("broj")))
                 if head == "mapping-catalog" or (head in ("mapping", "mapping-theme") and len(parts) == 2):
                     return app.mapping_api("GET", parts)
                 if head == "societies":
@@ -617,6 +723,10 @@ def make_handler(app: App):
                         raise ApiError(str(exc)) from exc
                 if head == "mapping" and len(parts) in (2, 3):
                     return app.mapping_api("POST", parts, body)
+                if head == "geo-map":
+                    return app.geo_map_build(body)
+                if head == "geo-lokalitet":
+                    return app.geo_lokalitet(body)
                 if head == "refresh":
                     app.ws.refresh()
                     return {"ok": True}
@@ -719,6 +829,8 @@ def clear_state(state_file: Path) -> None:
 
 # s; how long the 3N KORAK 0 panel's icons are reused before asking again.
 CSURVEY_STATUS_TTL = 30.0
+# `geo map` may download a DMV tile (~34 MB) on a cave outside the prefetched set.
+GEO_MAP_TIMEOUT = 300.0
 
 # How long an "open in cSurvey" request waits for cSurvey's window. A big
 # survey on a slow laptop takes ~20-40 s; past this the page stops showing
@@ -791,6 +903,13 @@ def _int(raw) -> int:
         return int(str(raw))
     except (TypeError, ValueError) as exc:
         raise ApiError(f"Očekujem broj, a ne '{raw}'.") from exc
+
+
+def _float_or_none(raw) -> float | None:
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def _int_or_none(raw) -> int | None:

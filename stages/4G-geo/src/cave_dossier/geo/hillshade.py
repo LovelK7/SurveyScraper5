@@ -33,11 +33,12 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Ground half-width of the window around the entrance: covers the 2 km
-# search ring with margin for panning.
-HALF_SIZE_M = 4_000.0
-# Ground metres per output pixel; ~2.5 px per DEM cell keeps the slopes smooth.
-RESOLUTION_M = 8.0
+# Ground half-width of the window around the entrance. ±4 km ended inside
+# the visible map on a wide screen at the first view (SB 1220, 2026-12-01).
+HALF_SIZE_M = 6_000.0
+# Ground metres per output pixel; 2 px per DEM cell keeps the slopes smooth
+# and the PNG at 1200 px.
+RESOLUTION_M = 10.0
 # Vertical exaggeration — a 20 m grid flattens karst microrelief.
 Z_FACTOR = 1.5
 ALTITUDE_DEG = 45.0

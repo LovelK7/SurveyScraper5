@@ -1114,9 +1114,18 @@ def cmd_geo_map(settings: Settings, serial: int, offline: bool = False,
         sb_najblize_mjesto=sb_text("nearest_place", "Najbliže mjesto"),
         z_sb=parse_optional_float(SBReader._cell_as_text(cave.values, z_column)),
     )
+    from cave_dossier.geo.locality_choice import read_choice
+    from cave_dossier.intake.scanner import find_cave_leaf, intake_root
+
+    root = intake_root(settings)
+    leaf = find_cave_leaf(root, serial) if root is not None else None
+    choice_notes: list[str] = []
+    choice = read_choice(leaf, choice_notes)
     if not json_out:
         print(f"Redni broj {serial}: {inputs.name or '<no name>'}  (X {x:.0f} · Y {y:.0f})")
-    data, cached, out_dir = mapdata.produce(settings, inputs, offline=offline, force=force)
+    data, cached, out_dir = mapdata.produce(settings, inputs, offline=offline, force=force,
+                                            choice=choice)
+    data.setdefault("notes", []).extend(n for n in choice_notes if n not in data["notes"])
     if json_out:
         print(json.dumps(data, ensure_ascii=False))
         return 0

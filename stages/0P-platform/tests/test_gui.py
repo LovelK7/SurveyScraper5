@@ -254,7 +254,7 @@ def test_help_texts_cover_every_question_mark():
     help_js = (static / "help.js").read_text(encoding="utf-8")
     keys = set(re.findall(r'^  "([^"]+)": \{', help_js, flags=re.M))
     used = set()
-    for name in ("app.js", "mapping.js"):
+    for name in ("app.js", "mapping.js", "geomap.js"):
         used |= set(re.findall(r'helpBtn\("([^"]+)"[,)]', (static / name).read_text(encoding="utf-8")))
     assert used and used <= keys, used - keys
     assert {s.label for s in catalog.STAGES} <= keys
@@ -1061,3 +1061,58 @@ def test_top_panels_match_their_catalog_groups():
     assert by_id["geo-fetch"].group == "Jednokratno – Preuzmi geo podatke"
     assert by_id["3n-k0-ngen"].group == "cSurvey – instalacija i postavke"
     assert set(re.findall(r'status: "([^"]+)"', block)) == {"csurvey-status", "geo-status"}
+
+
+def test_geo_map_endpoints(server, monkeypatch, tmp_path):
+    # 4G map: the cached map.json and hillshade, the build through the CLI,
+    # and the Lokalitet choice saved into the cave's leaf.
+    from cave_dossier.gui import server as srv
+    base, _, leaf = server
+    runs = tmp_path / "runs-geo"
+    monkeypatch.setattr(srv.App, "geo_map_dir", staticmethod(lambda broj: runs / f"SB_{broj:04d}"))
+
+    status, body = _call(base, "/api/geo-map?broj=1220")
+    assert status == 200 and body == {"data": None, "choice": None, "has_leaf": True}
+
+    (runs / "SB_1220").mkdir(parents=True)
+    (runs / "SB_1220" / "map.json").write_text('{"version": 1, "toponyms": []}', encoding="utf-8")
+    (runs / "SB_1220" / "hillshade.png").write_bytes(b"\x89PNG-fake")
+    assert _call(base, "/api/geo-map?broj=1220")[1]["data"] == {"version": 1, "toponyms": []}
+    with urllib.request.urlopen(base + "/api/geo-hillshade?broj=1220&t=t0k", timeout=10) as res:
+        assert res.read() == b"\x89PNG-fake" and res.headers["Content-Type"] == "image/png"
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(base + "/api/geo-hillshade?broj=1220&t=wrong", timeout=10)
+    assert err.value.code == 403
+
+    # Save: the names land in the leaf, in the order sent; reset deletes the file.
+    status, body = _call(base, "/api/geo-lokalitet", {
+        "broj": 1220, "names": ["Vodeni dolac", "Risnjak"], "point": {"x": 351016, "y": 5032974}})
+    assert status == 200 and body["choice"]["names"] == ["Vodeni dolac", "Risnjak"]
+    saved = json.loads((leaf / "lokalitet-objekt.json").read_text(encoding="utf-8"))
+    assert saved["lokalitet"] == ["Vodeni dolac", "Risnjak"] and saved["point"]["x"] == 351016
+    assert _call(base, "/api/geo-map?broj=1220")[1]["choice"]["names"] == ["Vodeni dolac", "Risnjak"]
+    status, body = _call(base, "/api/geo-lokalitet", {"broj": 1220, "reset": True})
+    assert status == 200 and body["choice"] is None
+    assert not (leaf / "lokalitet-objekt.json").exists()
+    # A cave without its SB_ folder has nowhere to keep a choice.
+    assert _call(base, "/api/geo-lokalitet", {"broj": 4321, "names": ["X"]})[0] == 400
+
+    # Build: runs `geo map <broj> --json` and takes its last line.
+    seen = {}
+
+    class Done:
+        returncode = 0
+        stdout = 'SB mode: LIVE\n{"version": 1, "toponyms": [{"name": "Vrh"}]}\n'
+        stderr = ""
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        return Done()
+
+    monkeypatch.setattr(srv.subprocess, "run", fake_run)
+    status, body = _call(base, "/api/geo-map", {"broj": 1220, "force": True})
+    assert status == 200 and body["data"]["toponyms"] == [{"name": "Vrh"}]
+    assert seen["argv"][-5:] == ["geo", "map", "1220", "--json", "--force"]
+    Done.returncode, Done.stdout, Done.stderr = 2, "", "No SB row carries Redni broj 1220."
+    status, body = _call(base, "/api/geo-map", {"broj": 1220})
+    assert status == 400 and "No SB row" in body["error"]

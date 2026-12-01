@@ -21,6 +21,16 @@ const HELP = {
         "Mapa otvara mapu objekta na Driveu, ✕ miče odabir."],
     n: "Novi objekt: upiši njegov Redni broj – mapa još ne mora postojati.",
   },
+  "geomap": {
+    t: "Karta lokaliteta",
+    d: "Ulaz objekta na topografskoj karti TK25 sa sjenčanjem reljefa iz DMV-a, i imena iz Registra geografskih imena (RGI) oko njega. Kvačicom biraš koja imena idu u polje Lokalitet u OSZ-u.",
+    s: ["Mikro imena (vrh, dolac, uvala…) su do 2 km, lokalna (dio planine, draga, brdo) do 5 km – uz svako piše udaljenost i smjer.",
+        "Regionalna imena (planina, otok, polje u kršu) RGI bilježi jednom točkom bez granica, pa njihova udaljenost ne znači ništa.",
+        "★ je automatski izbor: najbliže prikladno mikro ime do 1,5 km.",
+        "Klik na ime na karti ili kvačica na popisu mijenja izbor; Spremi izbor ga sprema u mapu objekta.",
+        "Spremljeni izbor ima prednost pred SB-om i automatskim izborom; Vrati na automatski ga briše."],
+    n: "Imena se upisuju od manjeg prema većem: Vodeni dolac, Crni kuk, Velebit.",
+  },
   "console": {
     t: "Ispis",
     d: "Ovdje se vidi što pokrenuta naredba radi, redak po redak.",

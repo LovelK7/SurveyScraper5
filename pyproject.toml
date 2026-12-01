@@ -118,7 +118,7 @@ packages = [
 [tool.setuptools.package-data]
 "cave_dossier.core"       = ["societies.json", "crospeleo_organizations.json"]
 "cave_dossier.georef"     = ["selectors.yaml"]
-"cave_dossier.gui"        = ["static/*"]
+"cave_dossier.gui"        = ["static/*", "static/vendor/leaflet/*", "static/vendor/leaflet/images/*"]
 "cave_dossier.osz"        = ["pristupi.yaml", "templates/*.docx"]
 "cave_dossier.sastavnica" = ["templates/*.pdf"]
 
