@@ -87,19 +87,38 @@ PAD_M = 0.5            # room for station labels around each design
 # counts Design items (cLayer.vb:398), and the bar did not count either in
 # practice. So a bar beside a wide plan ran off the A4's right edge and its
 # "10" was cut; `gadgets_on_page` simulates that centring and rejects it.
-SCALE_GAP_M = 1.0      # BESIDE: scale bar this far right of the plan bbox
-GADGET_GAP_M = 1.0     # UNDER: between the plan's lowest point and the top of the arrow
-COMPASS_HEIGHT_M = 2.5 # arrow + its "N" at cs=2.00, in design metres (measured on the
-                       # SB 1220 print: 12.4 mm at 1:200; cSurvey sizes it in design units)
-BAR_LABEL_M = 1.0      # the bar's "0 ... 10" labels hang this far below the bar line,
-                       # and the end label sticks out about half that past the bar's end
+# The bar, its labels and the arrow are drawn in DESIGN metres, so their printed
+# size shrank with the map: at 1:500 the arrow tuned at 1:200 came out at 40 %
+# and the labels were unreadable (user, 2026-12-01, cer-1p). Everything here is
+# a PRINTED size in mm, turned into metres for the plan's scale (`gadgets`).
+SCALE_GAP_MM = 5.0     # BESIDE: scale bar this far right of the plan bbox
+GADGET_GAP_MM = 5.0    # UNDER: between the plan's lowest point and the top of the arrow
+# North arrow: clipart scale `cs` 2.00 printed 12.4 mm (arrow + "N") at 1:200
+# (SB 1220, 2026-09-20). 2026-12-01: 50 % larger than that, at every scale.
+COMPASS_MM = 18.6
+COMPASS_M_PER_CS = 1.25  # arrow + "N" height in design metres per unit of cs
+MIN_COMPASS_CS = 3.00    # 1.5 x the fixed cs=2.00 used until 2026-12-01
+MIN_TEXT_FACTOR = 2.0    # 2 x the default label size used until 2026-12-01
+# Bar labels and the arrow's "N": at least twice the default text size (user,
+# 2026-12-01), growing with the scale so they print alike: 2x at 1:200 and
+# 1:250, 4x at 1:400 and 1:500 (2x at 1:500 still read small on cer-1p).
+# cSurvey's text sizes are factors of the default (cIItemText.SizeEnum ->
+# GetTextScaleFactor); the one nearest to `scale / 125` is used.
+TEXT_FACTORS = ((1.0, None), (2.0, "4"), (4.0, "5"), (6.0, "6"), (8.0, "7"),
+                (10.0, "8"), (12.0, "9"), (16.0, "10"))
+BAR_LABEL_M_PER_FACTOR = 1.0  # the "0 ... 10" labels hang this far below the bar at
+                              # the default size; the end label sticks out half of it
+# Bar length: the longest of these that prints at most BAR_MAX_MM (5 m at 1:100,
+# 10 m at 1:200 and 1:250, 20 m at 1:400 and 1:500); five ticks, labels at the ends.
+BAR_LENGTHS_M = (5.0, 10.0, 20.0, 50.0, 100.0)
+BAR_MAX_MM = 55.0
 PAGE_MM = (210.0, 297.0)
 PAGE_MARGIN_MM = 10.0  # = PREVIEW_COMMON pagemargins
 PAGE_SAFETY_MM = 3.0   # slack for cSurvey's bounds (plot, labels) differing from ours
 GADGET_PLACES = ("beside", "under")
-# North arrow this far above the bar (smaller y = up). 1.0 m = 10 mm at 1:100;
-# 2.0 m left a hole between the two (user, 2026-09-20, on the first composed sheet).
-COMPASS_ABOVE_M = 1.0    # gap between the bar and the arrow's BOTTOM edge (anchored Bottom, see add_compass)
+# North arrow this far above the bar (smaller y = up). 10 mm was right at 1:100,
+# 20 mm left a hole (user, 2026-09-20); with the larger arrow, 6 mm.
+COMPASS_ABOVE_MM = 6.0   # gap between the bar and the arrow's BOTTOM edge (anchored Bottom, see add_compass)
 QUOTA_SHIFT_M = 1.5    # quota this far right of whatever is drawn beside it - room for a
                        # station label too (0.3, then 1.0 with the Big text, collided with one on SB 1256)
 # The quota clears everything drawn within this much of the floor's depth, and
@@ -108,7 +127,6 @@ QUOTA_SHIFT_M = 1.5    # quota this far right of whatever is drawn beside it - r
 QUOTA_BAND_M = 0.5
 QUOTA_SPAN_M = 0.35    # the quota's two mandatory points, diagonally apart
 QUOTA_TEXTSIZE = "4"  # Dislivello text: SizeEnum Large = the "2.00 - Big" combo entry (user, 2026-09-20)
-COMPASS_SCALE = "2.00"  # north arrow clipart scale `cs` (user, 2026-09-20: twice the default)
 SCALE_BAR_FONT = "2"    # scale-bar text in the "Cave name" font (cItemFont FontTypeEnum.CaveName)
 TIE_Z_M = 0.5          # two stations this close in z make the entrance a guess
 
@@ -907,35 +925,53 @@ def add_dislivello(root, entrance, warn):
 
 
 def bar_length_m(plan_scale):
-    """5 m at 1:100, 10 m otherwise (50 mm on paper either way, near enough)."""
-    return 5.0 if plan_scale == 100 else 10.0
+    """The longest of BAR_LENGTHS_M that prints at most BAR_MAX_MM at 1:`plan_scale`."""
+    fits = [m for m in BAR_LENGTHS_M if m * 1000.0 / plan_scale <= BAR_MAX_MM]
+    return fits[-1] if fits else BAR_LENGTHS_M[0]
 
 
-def gadget_anchor(bbox, length, place="beside"):
+def gadgets(plan_scale):
+    """Design-metre sizes of the arrow and the bar's surroundings at 1:`plan_scale`:
+    the same printed size at every scale."""
+    m = plan_scale / 1000.0                       # design metres per printed mm
+    # never smaller than 1.5 x the old fixed arrow / 2 x the old labels, so at
+    # 1:100 (where the old ones printed largest) the request still holds
+    factor, textsize = min([f for f in TEXT_FACTORS if f[0] >= MIN_TEXT_FACTOR],
+                           key=lambda f: (abs(f[0] - plan_scale / 125.0), -f[0]))
+    cs = max(MIN_COMPASS_CS, COMPASS_MM * m / COMPASS_M_PER_CS)
+    return {"scale_gap": SCALE_GAP_MM * m, "gadget_gap": GADGET_GAP_MM * m,
+            "compass_above": COMPASS_ABOVE_MM * m, "compass_height": cs * COMPASS_M_PER_CS,
+            "cs": "%.2f" % cs, "textsize": textsize,
+            "label": BAR_LABEL_M_PER_FACTOR * factor}
+
+
+def gadget_anchor(bbox, length, place="beside", scale=100):
     """(x0, y) of the scale bar's left end for the plan `bbox`.
 
-    beside: SCALE_GAP_M right of the plan, level with its lowest point.
+    beside: SCALE_GAP_MM right of the plan, level with its lowest point.
     under: right-aligned with the plan's right edge when the plan is at least
     as wide as the bar, centred under it otherwise — within the width cSurvey
     centres on. The arrow stands above the bar's middle, so the bar drops by
     the arrow's height plus both gaps.
     """
+    g = gadgets(scale)
     if place == "beside":
-        return bbox[2] + SCALE_GAP_M, bbox[3]
+        return bbox[2] + g["scale_gap"], bbox[3]
     if bbox[2] - bbox[0] >= length:
         x0 = bbox[2] - length
     else:
         x0 = (bbox[0] + bbox[2] - length) / 2.0
-    y = bbox[3] + GADGET_GAP_M + COMPASS_HEIGHT_M + COMPASS_ABOVE_M
+    y = bbox[3] + g["gadget_gap"] + g["compass_height"] + g["compass_above"]
     return x0, y
 
 
-def with_gadgets(bbox, length, place="beside"):
-    """The plan bbox grown by the bar, the arrow and the bar's labels."""
-    x0, y = gadget_anchor(bbox, length, place)
-    arrow_top = y - COMPASS_ABOVE_M - COMPASS_HEIGHT_M
+def with_gadgets(bbox, length, place="beside", scale=100):
+    """The plan bbox grown by the bar, the arrow and the bar's labels at 1:`scale`."""
+    g = gadgets(scale)
+    x0, y = gadget_anchor(bbox, length, place, scale)
+    arrow_top = y - g["compass_above"] - g["compass_height"]
     return (min(bbox[0], x0), min(bbox[1], arrow_top),
-            max(bbox[2], x0 + length + BAR_LABEL_M / 2.0), max(bbox[3], y + BAR_LABEL_M))
+            max(bbox[2], x0 + length + g["label"] / 2.0), max(bbox[3], y + g["label"]))
 
 
 def gadgets_on_page(bbox, grown, scale):
@@ -962,7 +998,7 @@ def place_gadgets(plan_before, profile_before):
     ranked, notes = [], []
     for order, place in enumerate(GADGET_PLACES):
         scale, _rounds = settle_plan_scale(plan_before, profile_before, place)
-        grown = with_gadgets(plan_before, bar_length_m(scale), place)
+        grown = with_gadgets(plan_before, bar_length_m(scale), place, scale)
         best, _alts, _reason = choose(grown, profile_before)
         if best is None:
             notes.append("%s: ne stane na A4" % place)
@@ -995,7 +1031,7 @@ def settle_plan_scale(plan_before, profile_before, place="beside", max_rounds=4)
         return scale, 0
     seen = []
     for rounds in range(1, max_rounds + 1):
-        widened = with_gadgets(plan_before, bar_length_m(scale), place)
+        widened = with_gadgets(plan_before, bar_length_m(scale), place, scale)
         best, _alts, _reason = choose(widened, profile_before)
         new_scale = best.plan_scale if best else scale
         if new_scale == scale:
@@ -1009,7 +1045,7 @@ def settle_plan_scale(plan_before, profile_before, place="beside", max_rounds=4)
 
 def add_scale_bar(root, bbox, plan_scale, warn, place="beside"):
     """The horizontal scale bar under the plan (brief §3.1 row 2; moved from
-    beside the plan to under it 2026-09-24, see GADGET_GAP_M).
+    beside the plan to under it 2026-09-24, see GADGET_GAP_MM).
 
     A Quota of type HorizontalScale: its length is the distance between its two
     points *in metres*, so it scales with the map. 5 m at 1:100, 10 m otherwise
@@ -1029,16 +1065,17 @@ def add_scale_bar(root, bbox, plan_scale, warn, place="beside"):
     if items is None:
         return None
     length = bar_length_m(plan_scale)
-    tick, label = (1.0, 5.0) if length == 5.0 else (2.0, 10.0)
-    x0, y0 = gadget_anchor(bbox, length, place)
+    tick, label = length / 5.0, length
+    g = gadgets(plan_scale)
+    x0, y0 = gadget_anchor(bbox, length, place, plan_scale)
     cave, branch = cave_branch(reference_item(design))
     # A HorizontalScale measures nothing against a station, so
     # quotarelativetrigpoint stays empty — as on the bar cSurvey writes itself.
     item = quota_item(cave, branch, "6", "", extra=(
         ("quotatickfrequency", "%.2f" % tick),
         ("quotaticklabelfrequency", "%.2f" % label),
-        ("quotaticksize", "0.30"),
-    ))
+        ("quotaticksize", "%.2f" % (0.30 * plan_scale / 100.0)),
+    ) + ((("textsize", g["textsize"]),) if g["textsize"] else ()))
     ET.SubElement(item, "points", {"data": "%s %s %s %s " % (
         num(x0), num(y0), num(x0 + length), num(y0))})
     ET.SubElement(item, "font", {"type": SCALE_BAR_FONT})
@@ -1046,7 +1083,7 @@ def add_scale_bar(root, bbox, plan_scale, warn, place="beside"):
     return {"length_m": length, "tick": tick, "label_every": label, "place": place,
             "points": [round(x0, 2), round(y0, 2),
                        round(x0 + length, 2), round(y0, 2)],
-            "for_scale": plan_scale}
+            "for_scale": plan_scale, "label_m": g["label"]}
 
 
 def clipart_hash(blob):
@@ -1177,22 +1214,30 @@ def add_compass(root, bbox, scale_bar, is_csz, warn):
     items = signs_items(design, warn, "tlocrt")
     if items is None:
         return None
-    length = scale_bar["length_m"] if scale_bar else 5.0
+    scale = scale_bar["for_scale"] if scale_bar else 100
+    g = gadgets(scale)
+    length = scale_bar["length_m"] if scale_bar else bar_length_m(scale)
     x0, bar_y = gadget_anchor(bbox, length,
-                              scale_bar["place"] if scale_bar else "beside")
+                              scale_bar["place"] if scale_bar else "beside", scale)
     x = x0 + length / 2.0
-    y = bar_y - COMPASS_ABOVE_M        # smaller y is up in a design
+    y = bar_y - g["compass_above"]     # smaller y is up in a design
     cave, branch = cave_branch(reference_item(design))
     item = ET.Element("item")
     for key, value in (("layer", LAYER_SIGNS), ("cave", cave),
                        ("branch", branch), ("type", "15"), ("category", "83"),
                        ("da", "1"), ("data", cid), ("dataformat", "2"),
-                       ("cs", COMPASS_SCALE), ("m", "1"), ("textalignment", "0"),
+                       ("cs", g["cs"]), ("m", "1"), ("textalignment", "0"),
+                       # its "N" at the bar labels' text size; `utsc` 0 keeps that
+                       # size off the arrow, which `cs` alone sizes (cItemCompass
+                       # GetClipartScaleFactor). `ucst` 1 instead blew the N up by cs.
+                       ("utsc", "0"),
                        # Bottom (2): the point is the block's lower edge, so the gap
                        # above the bar holds whatever size the arrow has (the doubled
                        # arrow crossed the bar when anchored at its middle, 2026-09-20).
                        ("textverticalalignment", "2")):
         item.set(key, value)
+    if g["textsize"]:
+        item.set("textsize", g["textsize"])
     ET.SubElement(item, "pen", {"type": "10"})
     ET.SubElement(item, "brush", {"type": "7"})
     ET.SubElement(item, "points", {"data": "%s %s " % (num(x), num(y))})
@@ -1558,7 +1603,7 @@ def finish(inp, out_path, args, report):
     if plan_after is not None and scale_bar and place == "under":
         # The bar's labels hang below its points; items_bbox sees only points.
         plan_after = (plan_after[0], plan_after[1], plan_after[2],
-                      max(plan_after[3], scale_bar["points"][1] + BAR_LABEL_M))
+                      max(plan_after[3], scale_bar["points"][1] + scale_bar["label_m"]))
     profile_after = design_bbox(root.find("profile"))
     best, alternatives, reason = choose(plan_after, profile_after)
     menu = [best] + list(alternatives) if best is not None else []

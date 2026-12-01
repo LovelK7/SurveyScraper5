@@ -528,9 +528,10 @@ def test_scale_bar_is_five_metres_at_one_to_a_hundred(tmp_path):
     # plan Borders span (-1, -1) to (7, 5). Beside the plan the bar would end
     # 10.5 m right of the plan's centre - 105 mm at 1:100, past the printable
     # 92 mm - so it goes under: right-aligned (ends at maxx 7), 5 m long, and
-    # dropped by gap 1 + arrow 2.5 + gap 1 below maxy 5.
+    # dropped by gap 0.5 + arrow 3.75 (cs 3.00) + gap 0.6 below maxy 5 - the
+    # printed 5 / 6 mm gaps at 1:100.
     assert bar["place"] == "under"
-    assert bar["points"] == [2.0, 9.5, 7.0, 9.5]
+    assert bar["points"] == [2.0, 9.85, 7.0, 9.85]
     root = ET.parse(str(out)).getroot()
     bars = [i for i in items_of(root, "plan") if i.get("quotatype") == "6"]
     assert len(bars) == 1
@@ -593,7 +594,7 @@ def test_compass_clipart_is_spliced_in_when_missing(tmp_path):
     assert [child.tag for child in compass] == ["pen", "brush", "points", "font"]
     # above the middle of the bar: bar runs 2.0..7.0 at y 9.5, and the arrow's
     # bottom sits COMPASS_ABOVE_M up from it
-    assert compass.find("points").get("data") == "4.50 8.50 "
+    assert compass.find("points").get("data") == "4.50 9.25 "
 
 
 def test_an_existing_compass_clipart_is_reused(tmp_path):
@@ -1020,10 +1021,11 @@ def test_dislivello_is_big_scale_bar_uses_cave_name_font_and_arrow_is_doubled(tm
     drop = [i for i in items_of(root, "profile") if i.get("quotatype") == "3"][0]
     assert drop.get("textsize") == "4"                      # "2.00 - Big"
     bar = [i for i in items_of(root, "plan") if i.get("quotatype") == "6"][0]
-    assert bar.get("textsize") is None
+    assert bar.get("textsize") == "4"                       # 2x the default (2026-12-01)
     assert bar.find("font").get("type") == "2"              # Cave name
     compass = [i for i in items_of(root, "plan") if i.get("type") == "15"][0]
-    assert compass.get("cs") == "2.00"
+    assert compass.get("cs") == "3.00"                      # 1.5x the old 2.00
+    assert compass.get("utsc") == "0" and compass.get("textsize") == "4"   # its N at 2x, the arrow by cs only
     assert compass.get("textverticalalignment") == "2"      # anchored by its bottom edge
 
 
@@ -1132,3 +1134,16 @@ def test_a_small_plan_keeps_the_bar_beside_it():
 def test_a_plan_narrower_than_the_bar_gets_it_centred_underneath():
     x0, _y = nacrt_finish.gadget_anchor((0.0, 0.0, 4.0, 3.0), 10.0, "under")
     assert x0 == -3.0                                         # 2 m centre - 5 m
+
+
+def test_bar_and_arrow_print_the_same_size_at_every_scale():
+    # user, 2026-12-01: drawn in design metres they shrank with the map (cer-1p
+    # at 1:500). Sizes now follow the scale; never below 1.5x the old arrow
+    # (cs 2.00) and 2x the old labels.
+    import nacrt_finish as nf
+    for scale in (200, 250, 400, 500, 1000):
+        g = nf.gadgets(scale)
+        assert abs(g["compass_height"] * 1000.0 / scale - nf.COMPASS_MM) < 0.5 or float(g["cs"]) == nf.MIN_COMPASS_CS
+    assert nf.gadgets(100)["cs"] == "3.00" and nf.gadgets(500)["cs"] == "7.44"
+    assert [nf.gadgets(s)["textsize"] for s in (100, 200, 400, 500, 1000)] == ["4", "4", "5", "5", "7"]
+    assert [nf.bar_length_m(s) for s in (100, 200, 250, 400, 500, 1000)] == [5, 10, 10, 20, 20, 50]

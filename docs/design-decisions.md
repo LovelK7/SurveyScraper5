@@ -1229,6 +1229,27 @@ simply runs past the edge of the paper.
 - **Measured sizes.** The arrow plus its `N` at `cs=2.00` is 2.5 m in design
   units (12.4 mm at 1:200 on the SB 1220 print), since cSurvey sizes it in the
   map's own units. The bar's labels hang about 1 m below the bar.
+- **Sizes follow the plan's scale (user, 2026-12-01).** Everything is drawn in
+  design metres, so at `cer-1p`'s 1:500 the arrow printed at 40 % of its
+  1:200 size and the labels were unreadable. The user asked for the labels to
+  be at least twice as large and the arrow at least 50 % larger.
+  `gadgets(scale)` now turns printed millimetres into metres for the plan's
+  scale:
+  - **Arrow:** about 18.6 mm (arrow plus `N`), never below `cs` 3.00
+    (1.5 × the old 2.00), so it is 37 mm at 1:100.
+  - **Bar labels and the arrow's `N`:** the `textsize` factor nearest to
+    scale/125, at least 2×. That is 2× at 1:100–1:250, 4× at 1:400–1:500 and
+    8× at 1:1000.
+    - The compass needs `utsc="0"`. Otherwise its `textsize` scales the arrow
+      too.
+    - `ucst="1"` was tried and rejected: it multiplied the `N` by `cs`, and
+      the `N` came out huge.
+  - **Bar length:** the longest of 5/10/20/50/100 m that prints within 55 mm,
+    with five ticks and labels at both ends: 5 m at 1:100, 10 m at
+    1:200–1:250, 20 m at 1:400–1:500.
+  - **Gaps:** 5–6 mm on paper.
+
+  Checked on a cSurvey print of `cer-1p` at 1:500.
 
 Not covered: the profile's Dislivello label, which sits right of the floor, is
 also outside cSurvey's centring. It has not been cut so far.
