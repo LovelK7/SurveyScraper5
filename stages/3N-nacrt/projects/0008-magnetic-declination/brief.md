@@ -1,7 +1,8 @@
-# Task brief: magnetic declination correction (mN → gN) for a survey
+# Task brief: magnetic declination correction (Nm → Ng) for a survey
 
 - **ID:** 0008-magnetic-declination
-- **Status:** `proposal` (design settled with the user 2026-11-29; T1 spike gates the build)
+- **Status:** `proposal` – T1 spike run 2026-12-01 ([§6a](#6a-t1-results-2026-12-01)); waiting on the
+  user's overlay sign-off and the GUI open/save check before T2
 - **Owner:** both
 - **Opened:** 2026-11-29 · **Closed:** —
 - **Read first:** [CLAUDE.md](../../../../CLAUDE.md), [3N README](../../README.md),
@@ -19,6 +20,7 @@
 4. [Design](#4-design)
 5. [Consequences](#5-consequences)
 6. [Risks and what T1 must prove](#6-risks-and-what-t1-must-prove)
+   - [6a. T1 results (2026-12-01)](#6a-t1-results-2026-12-01)
 7. [Tasks T1…T9](#7-tasks-t1t9)
 8. [Definition of done](#8-definition-of-done)
 
@@ -30,8 +32,8 @@ Every nacrt the pipeline produces is drawn in **magnetic north**: TopoDroid neve
 and cSurvey is told not to correct. Yet the KORAK 3a north arrow is labelled a plain `N` (0004
 choice), which reads as geographic. The operator should be able to tick one box per cave (SB or Gost)
 and get the survey rotated to **geographic north**, with the declination computed automatically from
-the survey date and the entrance coordinates, and the arrow should then say `gN`. Unticked, it should
-honestly say `mN <year>`.
+the survey date and the entrance coordinates, and the arrow should then say `Ng`. Unticked, it should
+honestly say `Nm <year>`.
 
 ## 2. Context — verified facts
 
@@ -50,13 +52,14 @@ honestly say `mN <year>`.
   (modImport.vb:368, 377); after a recalc bound points are morphed by an affine matrix from old-vs-new
   shot geometry (cDesignPlan.vb:207-261, cCalculate.Plot.cData.vb:58-89). Files carry
   `designwarpingmode="1"`.
-- **The headless recalc already warps and saves**: `csurvey_driver.py recalc <in> -o <out>` →
-  `csurvey_headless.ps1` invokes `cCalculate.Calculate(PerformWarping:=True)` then `SaveTo`
-  (csurvey_headless.ps1:204-223).
+- **The headless recalc saves but does NOT warp today** (corrected by T1, §6a finding 0):
+  `csurvey_driver.py recalc <in> -o <out>` → `csurvey_headless.ps1` invokes
+  `cCalculate.Calculate(PerformWarping:=True)` then `SaveTo` (csurvey_headless.ps1:204-223), but the
+  unhandled warping-details event cancels the warp. T4 fixes it.
 - **North-arrow label** (cItemCompass.vb:340-373, attrs :476-490): Manual mode `m="1"` + `n`
   Geographic → `N`; Magnetic → `Nm <ny|today>`. `hnv="1"` (HideNorthValue) suppresses that value
   and prints only `text` (after `ReplaceGlobalTags`), centred above the arrow. The `compass3.svg`
-  clipart contains no text. So `m="1" hnv="1" text="gN"` prints exactly `gN`.
+  clipart contains no text. So `m="1" hnv="1" text="Ng"` prints exactly `Ng`.
 - **GPS route is not wanted**: with `<gps enabled="1">` Therion computes its own declination *and*
   rotates to grid north by meridian convergence (cDesign.vb:1001). All real files have `enabled="0"`.
 - **Offline model**: `pygeomag` 1.1.0 (PyPI, pure Python, no deps) bundles WMM 2010/2015/2020/2025
@@ -69,7 +72,7 @@ User's answers (to be copied to `docs/design-decisions.md` at close-out):
 | # | Decision | Why |
 |---|---|---|
 | D1 | The label **replaces** the `N` in cSurvey's own text slot above the arrow | pure attribute change, layout height unchanged |
-| D2 | Magnetic reads **`mN <year>`** (survey year), geographic reads **`gN`** | magnetic north drifts ~0.1°/yr; geographic does not. Supersedes 0004's plain `N` |
+| D2 | Magnetic reads **`Nm <year>`** (survey year), geographic reads **`Ng`** (user 2026-12-01: `Nm`/`Ng`, not `mN`/`gN`; matches cSurvey's own `Nm`) | magnetic north drifts ~0.1°/yr; geographic does not. Supersedes 0004's plain `N` |
 | D3 | **Off by default, opt-in per cave** (SB and Gost alike) | nothing changes for a cave unless the operator ticks it |
 | D4 | Date = the session date, **prefilled and editable**; the step **blocks only** when it is missing, unparseable, in the future or before 2010 | 55/55 exports carry it; a gate on every cave would be noise |
 
@@ -124,8 +127,8 @@ the layout. KORAK 4 does not need re-running (4.4).
 ### 4.3 KORAK 3a — the arrow label + a stale-geometry guard
 
 `nacrt_finish.add_compass` keeps `m="1"` and adds `hnv="1"` plus `text`:
-- mode 1 → `gN`
-- mode 0 → `mN <year>` (one session year; several → `mN 2024–2025`, en dash)
+- mode 1 → `Ng`
+- mode 0 → `Nm <year>` (one session year; several → `Nm 2024–2025`, en dash)
 
 An existing compass (type 15) gets its label **updated** instead of the current "already has one,
 skip". **Guard**: if mode 1, 3a compares one long shot's cached plan direction with azimuth +
@@ -137,11 +140,11 @@ possible).
 
 - **3N › Deklinacija** — a new sub-page under 3N beside "Mapiranje simbola" (app.js:402 lists the
   kids; new `static/declination.js` + a `gui/declination.py` API). It shows:
-  - the tick box "Ispravi magnetsku deklinaciju – nacrt u geografskom sjeveru (gN)"
+  - the tick box "Ispravi magnetsku deklinaciju – nacrt u geografskom sjeveru (Ng)"
   - the date, prefilled from the newest file's session date (editable; red and blocking per D4)
   - the coordinate source (SB X/Y, or the default point)
   - the computed value live (`show --json`)
-  - the state of each existing file (raw / `_prep` / `_postp` / `_postp_resolved`: mN or gN)
+  - the state of each existing file (raw / `_prep` / `_postp` / `_postp_resolved`: Nm or Ng)
   - "Primijeni na _postp" when the newest file disagrees with the setting
 
   Saving writes `deklinacija-objekt.json`.
@@ -165,7 +168,7 @@ of Croatia) and `round: 2`.
 | Profile | Extended elevation is azimuth-independent, so no visible change |
 | 3a layout | Computed on the rotated plan; may pick a different layout, so the menu re-runs |
 | 3b dimenzije / OSZ | Lengths, depth and vertical range are rotation-invariant. Entrance width/height (entrance_dims.py) **to be checked in T1** before/after. No OSZ or SB change |
-| North arrow | Every nacrt from now on reads `mN <year>` or `gN`. **Already delivered nacrti keep `N`** until re-run (backlog) |
+| North arrow | Every nacrt from now on reads `Nm <year>` or `Ng`. **Already delivered nacrti keep `N`** until re-run (backlog) |
 | Gost | Same capability; coordinates typed by the operator |
 | Illustrator route (4S) | Not touched; that route has no cSurvey arrow (backlog) |
 | GPS-enabled surveys | Refused with a note (Therion would apply its own declination + grid convergence) |
@@ -180,6 +183,28 @@ of Croatia) and `round: 2`.
 3. A cSurvey GUI open + save of a mode-1 file keeps the attributes (no silent reset).
 4. Dimensions and entrance size before vs after are equal within rounding.
 5. The cached plan geometry is readable enough for the 4.3 guard.
+
+### 6a. T1 results (2026-12-01)
+
+Cave SB 1465 Lidar_158 (107 shots, sketch bound by KORAK 2), declination 5.00. Full log, files and
+figures: `runs/2026-11-29-spike/RUNLOG.md` (gitignored; the essentials are here).
+
+**Finding 0 – today's headless recalc never warps (a production bug, independent of 0008).**
+The centerline rotated 5.011° but no sketch point moved. `cPlotPlan.Calculate` raises
+`OnWarpingDetails` when `Properties.ShowWarpingDetails` is True (the default,
+cSurvey/cSurveyPC/cProperties.vb:793, 1096); headless there is no handler, so the event's `Result`
+stays `DialogResult.None` and neither branch warps (cPlotPlan.vb:1152-1157; profile
+cPlotProfile.vb:864). The unprocessed shots keep `c="1"` on `planpd`. **Fix, proved on a spike copy
+of the .ps1:** in `recalc`, save `ShowWarpingDetails`, set it `$false` before `Calculate`, restore it
+before `SaveTo`. This also matters today: 3c's recalc never carried the sketch after a shot edit.
+
+| # | Answer |
+|---|---|
+| 1 | **Yes, with the .ps1 fix.** Centerline 5.011°, sketch (1062 points, every item type) 5.012°, max residual 0.013 m (the 0.01 m point rounding). Profile unchanged (≤ 0.01 m). A second recalc moves nothing; `off` + recalc returns to Nm within 0.01 m. No cross-sections in this cave; they warp through the same loop (cPlotPlan.vb:1177-1199). |
+| 2 | **No – signs drift by −D; fix specified.** Warping moves a sign's point, not its `angle` (30.00 stays 30.00). `cItemSign` draws with `Matrix.RotateAt(angle)` (cItemSign.vb:326), clockwise in the same frame the warp rotates. So `apply` adds D to `angle` of plan type-6 items in Rotable mode (writes it even when it was 0); `off` subtracts it. No real `_postp` has an angled plan sign today. Texts are `textrotatemode="1"` (Fixed) and correctly stay horizontal. |
+| 3 | **Statically yes; GUI check pending (user).** `nordcorrectionmode` and the session `nordtype/declinationenabled/declination` are always written (cProperties.vb:1195, cSession.vb:530-532); the headless save kept them. |
+| 4 | **Yes.** `dimensions` identical; 3a entrance `17.77 × 1.54 m` and `jama 3.99 × 7.81 m` in both; height/depth +0.00/−30.86 both. Same layout (1:200 side by side); plan bbox 6.34 × 19.49 → 6.70 × 19.40 m. |
+| 5 | **Yes, but the guard needs two checks.** (a) shot `<data b>` vs `bearing + D` > 0.5° → never recalculated (spike: 5.10°; healthy files ≤ 0.10°, loop closure). (b) a *bound* shot (its id in the plan's `S<id>` point bindings) whose `planpd` has `c="1"` → recalculated without warping. Check (a) alone passes such a file. |
 
 ## 7. Tasks T1…T9
 
@@ -201,24 +226,28 @@ tolerance 0.1°), both date formats, the bounds. Accept: `pytest` green.
 **T3 — XML apply/off/show + the setting file.** `apply`/`off`/`show [--json]` on `.csx` and
 `.csz`, `--no-recalc`, the refusals of §4.1, tolerant `deklinacija-objekt.json` read/write with an
 upward search like tdx_mapping.py:58. Tests on the synthetic fixture: attributes exact,
-idempotent, `off` round-trips. Accept: green + `show` on the real fixture prints sensible values.
+idempotent, `off` round-trips. `apply`/`off` also turn plan sign angles ±D (§6a.2), tested both
+ways. Accept: green + `show` on the real fixture prints sensible values.
 
-**T4 — KORAK 2 hook + recalc.** `apply_step` called last in `fix_imported_linetypes.py`;
+**T4 — KORAK 2 hook + recalc.** First the warping fix in `csurvey_headless.ps1` `recalc` (§6a
+finding 0), with a test that a shot edit now carries the sketch. Then `apply_step` called last in
+`fix_imported_linetypes.py`;
 `--no-declination`; fail-soft when the recalc fails. Accept: KORAK 2 on the real fixture with the
-setting on yields a recalculated gN `_postp`; with it off it is byte-identical to today's output.
+setting on yields a recalculated Ng `_postp`; with it off it is byte-identical to today's output.
 
 **T5 — 3a label + guard.** `add_compass`: `hnv="1"` + `text` per §4.3, updating an existing compass,
-the multi-year en-dash label, the stale-geometry guard. Tests: mode 0 one/two years, mode 1, the
-existing compass, an un-recalculated mode-1 file refused. Accept: printed PDF (3b) shows
-`mN 2025` / `gN` in place of `N`.
+the multi-year en-dash label, the stale-geometry guard with both checks of §6a.5. Tests: mode 0
+one/two years, mode 1, the existing compass, an un-recalculated mode-1 file refused, a
+recalculated-but-unwarped one refused. Accept: printed PDF (3b) shows
+`Nm 2025` / `Ng` in place of `N`.
 
 **T6 — Dashboard 3N › Deklinacija.** API (`gui/declination.py`: get/save/show/apply), the
 sub-page, the workflow staleness (C6), help text (help.js). Croatian strings use the en dash.
-Accept: on a real cave, tick → save → KORAK 2 → the sub-page shows gN on `_postp`; untick →
-"Primijeni" → mN; 3a–3c go stale and clear after a re-run.
+Accept: on a real cave, tick → save → KORAK 2 → the sub-page shows Ng on `_postp`; untick →
+"Primijeni" → Nm; 3a–3c go stale and clear after a re-run.
 
 **T7 — Gost panel.** The same panel on the Gost page, the setting file in the project folder,
-the coordinates from the typed X/Y. Accept: one Gost project end-to-end to `gost nacrt` with gN.
+the coordinates from the typed X/Y. Accept: one Gost project end-to-end to `gost nacrt` with Ng.
 
 **T8 — Live validation sweep (terminal first).** `declination.py show --json` over every SB cave
 with coordinates and an intake `.csx`. Compare to NOAA (dev script, key in `.env` `NOAA_API_KEY`,
@@ -236,15 +265,15 @@ Reference caves 651/764/1320 if they have intake `.csx`.
 
 ## 8. Definition of done
 
-- A ticked cave's nacrt is rotated to geographic north, reads `gN`, and its dimensions are unchanged.
-- An unticked cave reads `mN <year>`. Toggling either way self-heals through the dashboard's stale steps.
+- A ticked cave's nacrt is rotated to geographic north, reads `Ng`, and its dimensions are unchanged.
+- An unticked cave reads `Nm <year>`. Toggling either way self-heals through the dashboard's stale steps.
 - Gost has the same option.
 - Works offline and degrades with a note when cSurvey or `pygeomag` is missing.
 - Suite green, doctor clean.
 
 ### Backlog (dated 2026-11-29, add to journal/backlog.md at close-out)
 
-- Optionally relabel already delivered nacrti (`N` → `mN <year>`) on their next re-run, or by a batch.
+- Optionally relabel already delivered nacrti (`N` → `Nm <year>`) on their next re-run, or by a batch.
 - 4S Illustrator route: put the declination and the north type into the sastavnica, or a note.
 - `inspect_survey.py`: report session date, declination and nordcorrectionmode.
 - WMM2030 lands in Dec 2029: bump pygeomag, extend the D4 upper bound.
