@@ -69,8 +69,9 @@ _NON_LOCALITY_VRSTA_KEYWORDS = (
     # 2. Populated places (go to Najbliže mjesto). "zasel" (zaselak /
     #    zaseok) added 2026-08-30: SB routinely names hamlets, and the
     #    first sweep showed RGI-typed zaselak hits would otherwise slip
-    #    into an empty Lokalitet.
-    "naselje",
+    #    into an empty Lokalitet. "naselj" (was "naselje") since 2026-12-01:
+    #    "dio gradskog naselja" slipped through (SB 407 got 'Kolavići').
+    "naselj",
     "zasel",
     # 3. Religious / commemorative point features
     "kapel",      # kapela / kapelica
@@ -86,7 +87,40 @@ _NON_LOCALITY_VRSTA_KEYWORDS = (
 
 # Why a keyword excludes a hit — the locality map (4G project 0001) shows it
 # beside an unsuitable name. Keys are the three categories above.
-_SETTLEMENT_KEYWORDS = ("naselje", "zasel")
+_SETTLEMENT_KEYWORDS = ("naselj", "zasel")
+# Settlement / administrative types matched as the WHOLE value — "selo" as a
+# substring would hit far too much (1,193 RGI points are plain "selo").
+_SETTLEMENT_TYPES = frozenset({"selo", "grad (jls)", "opcina", "zupanija", "drzava", "glavni grad"})
+# Generic TK25 labels, not names (T9 sweep, 2026-12-01): RGI carries 831
+# points NAMED "Jama" and 306 "Spilja" typed 'ostalo' — the map's label for
+# *a* cave (SB 399's auto pick was a "Jama" 8 m from its own entrance) —
+# and 74 "Škola". A name from this set is generic when its type is 'ostalo'
+# (or empty) or the type says the same word ("Jama" typed 'jama').
+_GENERIC_LABELS = frozenset({"jama", "spilja", "pecina", "ponor", "skola", "groblje",
+                             "crkva", "kapela", "bunar", "zdenac", "lokva", "izvor",
+                             "vrelo", "kamenolom"})
+_REASON_GENERIC = "opća oznaka s karte, nije ime"
+# 4. Buildings and infrastructure (T9 sweep, 2026-12-01: SB 386's auto pick
+#    was a quarry 'Kave', SB 407's 'Područna škola Veprinac'). Checked
+#    against all 269 RGI types: these stems hit 106 man-made types and no
+#    natural one — "skola", not "skol", which would also hit the islets
+#    'otočić, školj, škoj…'.
+_BUILDING_KEYWORDS = (
+    "skola", "groblj", "krematorij", "vatrogas", "posta ", "tvornic", "vrtic", "ambulant",
+    "bolnic", "muzej", "kazalist", "bibliotek", "knjiznic", "sveucilist", "kamenolom",
+    "pilana", "ciglan", "trafostanic", "crpna", "vodovod", "brana", "most", "tunel",
+    "vijadukt", "nadvoznjak", "luka", "marina", "svjetionik", "stadion", "sportski",
+    "trgovack", "trznic", "zatvor", "rudnik", "deponij", "silos", "elektran", "plinar",
+    "toplan", "betonar", "rafinerij", "cementar", "brodogradilist", "zracn", "aerodrom",
+    "helidrom", "letjelist", "pruga", "skela", "gat,", "riva", "ulica", "trg", "zgrad",
+    "dvorac", "kurija", "mlin", "vodenic", "dom", "farma", "gospodarstvo", "zona",
+    "odasiljac", "televizij", "carinarn", "institut", "vinarij", "sajmist", "streljan",
+    "golf", "hipodrom", "motodrom", "zicara", "zoo", "botanicki", "bazen", "dzamij",
+    "sinagog", "naftovod", "naftno", "plinsko polje", "solana", "pastuharn", "ergela",
+    "rasadnik", "plastenik", "reciklaz", "utociste", "vodotoranj", "mareograf",
+    "sumarska kuca",
+)
+_REASON_BUILDING = "građevina ili infrastruktura"
 _SACRAL_KEYWORDS = ("kapel", "crkv", "samostan", "manastir", "katedral", "bazilik",
                     "svetis", "zvonik", "spomenik")
 _REASON_SETTLEMENT = "naselje – ide u 'Najbliže mjesto'"
@@ -96,22 +130,30 @@ _REASON_INFRASTRUCTURE = "prometnica ili ugostiteljski objekt"
 logger = logging.getLogger(__name__)
 
 
-def is_topographic_locality_feature(vrsta: str | None) -> bool:
+def is_topographic_locality_feature(vrsta: str | None, name: str | None = None) -> bool:
     """True when an RGI ``vrstaobiljezja`` belongs in "Lokalitet".
 
     Returns ``True`` for an unknown / empty classification (conservative —
     keep candidates we can't classify); ``False`` only on a substring match
     against ``_NON_LOCALITY_VRSTA_KEYWORDS`` (road, settlement, chapel, …).
     """
-    return unsuitable_reason(vrsta) is None
+    return unsuitable_reason(vrsta, name) is None
 
 
-def unsuitable_reason(vrsta: str | None) -> str | None:
-    """Why an RGI type does not belong in "Lokalitet" (Croatian, for the
-    operator), or None when it does."""
-    if not vrsta:
+def unsuitable_reason(vrsta: str | None, name: str | None = None) -> str | None:
+    """Why an RGI hit does not belong in "Lokalitet" (Croatian, for the
+    operator), or None when it does. ``name`` enables the generic-label check."""
+    normalised = normalize_for_matching(vrsta or "")
+    if name:
+        folded = normalize_for_matching(name)
+        if folded in _GENERIC_LABELS and (normalised in ("", "ostalo") or folded in normalised):
+            return _REASON_GENERIC
+    if not normalised:
         return None
-    normalised = normalize_for_matching(vrsta)
+    if normalised in _SETTLEMENT_TYPES:
+        return _REASON_SETTLEMENT
+    if any(kw in normalised + " " for kw in _BUILDING_KEYWORDS):
+        return _REASON_BUILDING
     matched = [kw for kw in _NON_LOCALITY_VRSTA_KEYWORDS if kw in normalised]
     if not matched:
         return None
@@ -128,7 +170,7 @@ def pick_auto_lokalitet(hits: list[NamedPlaceHit]) -> NamedPlaceHit | None:
     for hit in hits:
         if not hit.geografskoime:
             continue
-        if not is_topographic_locality_feature(hit.vrstaobiljezja):
+        if not is_topographic_locality_feature(hit.vrstaobiljezja, hit.geografskoime):
             continue
         if hit.distance_m is not None and hit.distance_m > _LOCALITY_APPEND_RADIUS_M:
             return None

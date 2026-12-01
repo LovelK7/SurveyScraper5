@@ -189,7 +189,7 @@ def _toponym(hit: NamedPlaceHit, cave: CaveInputs, finder_radius_m: float,
     if not hit.geografskoime:
         return None
     tier = tier_of(hit.vrstaobiljezja)
-    reason = unsuitable_reason(hit.vrstaobiljezja)
+    reason = unsuitable_reason(hit.vrstaobiljezja, hit.geografskoime)
     distance = hit.distance_m
     # Small names and unsuitable ones only near the entrance; lokalno and
     # regionalno ones out to LOCAL_RADIUS_M (the wide query's radius).

@@ -407,3 +407,32 @@ def test_map_data_merges_regional_rows(tmp_path):
     assert regional[1]["support"] == "1/1"
     assert data["lokalitet"]["effective"] == ["Vodeni dolac", "Testotok"]   # small -> regional (D3, D8)
     assert data["lokalitet"]["source"] == "geo-rgi"
+
+
+def test_generic_labels_and_settlement_parts_are_unsuitable():
+    """T9 sweep (2026-12-01): RGI's 'Jama'/'Spilja'/'Škola' typed 'ostalo' are
+    TK25 labels, not names; 'dio gradskog naselja' and plain 'selo' are
+    settlements. None of them may become the automatic Lokalitet."""
+    from cave_dossier.geo.locality import pick_auto_lokalitet
+
+    assert unsuitable_reason("ostalo", "Jama") == "opća oznaka s karte, nije ime"
+    assert unsuitable_reason("jama", "Jama") == "opća oznaka s karte, nije ime"
+    assert unsuitable_reason(None, "Škola")
+    assert unsuitable_reason("brdo", "Pećina") is None          # a hill called Pećina is a name
+    assert unsuitable_reason("ostalo", "Jama pod Kukom") is None  # a real name, not the label
+    assert "Najbliže mjesto" in unsuitable_reason("dio gradskog naselja, gradska četvrt")
+    assert "Najbliže mjesto" in unsuitable_reason("selo")
+    assert unsuitable_reason("polje") is None                    # whole-value 'selo' only
+    hits = [hit("Jama", "ostalo", 0, 8), hit("Kolavići", "dio gradskog naselja, gradska četvrt", 0, 300),
+            hit("Crni kuk", "vrh", 0, 500)]
+    assert pick_auto_lokalitet(sorted(hits, key=lambda h: h.distance_m)).geografskoime == "Crni kuk"
+
+
+def test_buildings_are_unsuitable_but_islets_are_not():
+    assert unsuitable_reason("škola") == "građevina ili infrastruktura"
+    assert unsuitable_reason("kamenolom") == "građevina ili infrastruktura"
+    assert unsuitable_reason("planinarski dom, planinarska kuća, sklonište")
+    assert unsuitable_reason("pošta")
+    assert unsuitable_reason("otočić, školj, škoj, školjić, škojić") is None
+    assert unsuitable_reason("pastirska kuća, katun, stan, torovi, zagradi, busača, pojata, pusta, struga") is None
+    assert unsuitable_reason("arheološko nalazište, ruševina, iskopina") is None   # gradine stay
